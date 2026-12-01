@@ -10,7 +10,15 @@ from typing import Any
 
 import shapely
 from shapely import ops
-from shapely.geometry import MultiPolygon, Point, Polygon
+from shapely.geometry import (
+    GeometryCollection,
+    LineString,
+    MultiLineString,
+    MultiPoint,
+    MultiPolygon,
+    Point,
+    Polygon,
+)
 from shapely.geometry.base import BaseGeometry
 
 try:
@@ -23,18 +31,24 @@ except ImportError:
 
 try:
     from qgis.core import (
+        QgsAbstractGeometry,
         QgsCoordinateReferenceSystem,
         QgsCoordinateTransform,
+        QgsGeometry,
         QgsPointXY,
         QgsProject,
+        QgsWkbTypes,
     )
 
     HAS_QGIS = True
 except ImportError:
+    QgsAbstractGeometry = None  # type: ignore[assignment,misc]
     QgsCoordinateReferenceSystem = None  # type: ignore[assignment,misc]
     QgsCoordinateTransform = None  # type: ignore[assignment,misc]
+    QgsGeometry = None  # type: ignore[assignment,misc]
     QgsPointXY = None  # type: ignore[assignment,misc]
     QgsProject = None  # type: ignore[assignment,misc]
+    QgsWkbTypes = None  # type: ignore[assignment,misc]
     HAS_QGIS = False
 
 _VALIDITY_COORD_RE = re.compile(
@@ -226,9 +240,54 @@ def build_metric_context(crs_wkt: str, geoms: list[BaseGeometry]) -> MetricCrsCo
     )
 
 
-def to_2d(geom: BaseGeometry | None) -> BaseGeometry:
-    """Strip any Z coordinates from a Shapely geometry."""
-    if geom is None or geom.is_empty:
+_EMPTY_FACTORY_MAP: dict[str, Callable[[], BaseGeometry]] = {
+    "Point": Point,
+    "MultiPoint": MultiPoint,
+    "Line": LineString,
+    "LineString": LineString,
+    "MultiLineString": MultiLineString,
+    "Polygon": Polygon,
+    "MultiPolygon": MultiPolygon,
+    "GeometryCollection": GeometryCollection,
+}
+
+
+def empty_geometry_for(
+    geom_or_family: BaseGeometry | str | None,
+    default_family: str = "Polygon",
+) -> BaseGeometry:
+    """Return an empty Shapely geometry matching the requested family."""
+    if isinstance(geom_or_family, BaseGeometry):
+        factory = _EMPTY_FACTORY_MAP.get(geom_or_family.geom_type)
+        if factory is not None:
+            return factory()
+    elif isinstance(geom_or_family, str) and geom_or_family:
+        factory = _EMPTY_FACTORY_MAP.get(geom_or_family)
+        if factory is not None:
+            return factory()
+    fallback_factory = _EMPTY_FACTORY_MAP.get(default_family, Polygon)
+    return fallback_factory()
+
+
+def to_2d(
+    geom: BaseGeometry | None,
+    empty_fallback: str | None = None,
+) -> BaseGeometry:
+    """Strip any Z coordinates from a Shapely geometry across all vector families."""
+    if geom is None:
+        return empty_geometry_for(empty_fallback, default_family="Polygon")
+    if geom.is_empty:
+        if empty_fallback is not None:
+            return empty_geometry_for(empty_fallback, default_family="Polygon")
+        if geom.geom_type in (
+            "Point",
+            "MultiPoint",
+            "LineString",
+            "MultiLineString",
+            "Polygon",
+            "MultiPolygon",
+        ):
+            return empty_geometry_for(geom, default_family="Polygon")
         return Polygon()
     if not geom.has_z:
         return geom
@@ -260,15 +319,22 @@ def restore_z(
     has_z: bool,
     default_z: float = 0.0,
     reference_geom: BaseGeometry | None = None,
+    empty_fallback: str | None = None,
 ) -> BaseGeometry:
-    """Preserve or restore Z dimension so PolygonZ schemas remain compatible."""
+    """Preserve or restore Z dimension across Point, Line, and Polygon geometries."""
     if geom is None or geom.is_empty:
-        base = Polygon()
+        if geom is not None and geom.is_empty and empty_fallback is None:
+            base = empty_geometry_for(geom, default_family="Polygon")
+        else:
+            base = empty_geometry_for(
+                empty_fallback if empty_fallback is not None else reference_geom,
+                default_family="Polygon",
+            )
         if has_z and hasattr(shapely, "force_3d"):
             return shapely.force_3d(base, z=default_z)
         return base
 
-    geom_2d = to_2d(geom)
+    geom_2d = to_2d(geom, empty_fallback=empty_fallback)
     if not has_z:
         return geom_2d
 
@@ -289,6 +355,137 @@ def restore_z(
         return x, y, zs
 
     return ops.transform(_apply_z, geom_2d)
+
+
+def to_qgs_wkb_type(wkb_type: int | Any) -> Any:
+    """Normalize an integer or enum WKB type into QgsWkbTypes.Type for Qt6 PyQGIS."""
+    if not HAS_QGIS or QgsWkbTypes is None or wkb_type is None:
+        return None
+    if isinstance(wkb_type, QgsWkbTypes.Type):
+        return wkb_type
+    return QgsWkbTypes.Type(int(wkb_type))
+
+
+def is_curved_qgs_geometry(qgs_geom: Any) -> bool:
+    """Return True if a QgsGeometry stores curved circular/compound primitives."""
+    if not HAS_QGIS or QgsWkbTypes is None or qgs_geom is None:
+        return False
+    if hasattr(qgs_geom, "isNull") and qgs_geom.isNull():
+        return False
+    if hasattr(qgs_geom, "isEmpty") and qgs_geom.isEmpty():
+        return False
+    return bool(QgsWkbTypes.isCurvedType(qgs_geom.wkbType()))
+
+
+def _empty_shapely_from_qgs_geometry(qgs_geom: Any) -> BaseGeometry:
+    if HAS_QGIS and QgsWkbTypes is not None and qgs_geom is not None and hasattr(qgs_geom, "type"):
+        gtype = qgs_geom.type()
+        if gtype == QgsWkbTypes.GeometryType.PointGeometry:
+            return Point()
+        if gtype == QgsWkbTypes.GeometryType.LineGeometry:
+            return LineString()
+    return Polygon()
+
+
+def segmentize_qgs_geometry(
+    qgs_geom: Any,
+    chord_tol_m: float = 0.005,
+    is_geographic: bool = False,
+) -> BaseGeometry:
+    """Convert a QgsGeometry to Shapely, segmentizing true curves at high precision."""
+    if not HAS_QGIS or QgsAbstractGeometry is None or QgsGeometry is None or QgsWkbTypes is None:
+        raise RuntimeError("PyQGIS (qgis.core) is required to segmentize QgsGeometry objects.")
+
+    if (
+        qgs_geom is None
+        or (hasattr(qgs_geom, "isNull") and qgs_geom.isNull())
+        or (hasattr(qgs_geom, "isEmpty") and qgs_geom.isEmpty())
+    ):
+        return _empty_shapely_from_qgs_geometry(qgs_geom)
+
+    if is_curved_qgs_geometry(qgs_geom):
+        tol = max(1e-7, float(chord_tol_m))
+        if is_geographic:
+            tol = tol / 111320.0
+        abstract = qgs_geom.constGet()
+        seg_abstract = (
+            abstract.segmentize(
+                tol,
+                QgsAbstractGeometry.SegmentationToleranceType.MaximumDifference,
+            )
+            if abstract is not None
+            else None
+        )
+        seg_geom = QgsGeometry(seg_abstract) if seg_abstract is not None else qgs_geom
+        wkb_bytes = bytes(seg_geom.asWkb())
+    else:
+        wkb_bytes = bytes(qgs_geom.asWkb())
+
+    return shapely.from_wkb(wkb_bytes) if wkb_bytes else _empty_shapely_from_qgs_geometry(qgs_geom)
+
+
+def qgs_geometry_from_shapely(
+    geom: BaseGeometry | None,
+    target_wkb_type: int | None = None,
+    preserve_curve_type: bool = True,
+) -> Any:
+    """Build a QgsGeometry from a Shapely geometry with Z and curve-type coercion."""
+    if not HAS_QGIS or QgsGeometry is None or QgsWkbTypes is None:
+        raise RuntimeError("PyQGIS (qgis.core) is required to construct QgsGeometry objects.")
+
+    if geom is None or geom.is_empty:
+        return QgsGeometry()
+
+    wkb_enum = to_qgs_wkb_type(target_wkb_type)
+    working_geom = geom
+    if wkb_enum is not None and QgsWkbTypes.hasZ(wkb_enum) and not working_geom.has_z:
+        working_geom = restore_z(working_geom, has_z=True)
+
+    linear_qgs = QgsGeometry()
+    linear_qgs.fromWkb(working_geom.wkb)
+    if wkb_enum is None or linear_qgs.isNull() or linear_qgs.isEmpty():
+        return linear_qgs
+
+    qgs_geom = QgsGeometry(linear_qgs)
+    target_is_curved = bool(QgsWkbTypes.isCurvedType(wkb_enum))
+    if preserve_curve_type and target_is_curved:
+        abstract = qgs_geom.constGet()
+        if abstract is not None:
+            curved_abstract = abstract.toCurveType()
+            if curved_abstract is not None:
+                curved_candidate = QgsGeometry(curved_abstract)
+                if not curved_candidate.isNull() and not curved_candidate.isEmpty():
+                    qgs_geom = curved_candidate
+
+    target_family = QgsWkbTypes.geometryType(wkb_enum)
+    current_family = QgsWkbTypes.geometryType(qgs_geom.wkbType())
+    if qgs_geom.wkbType() != wkb_enum and current_family == target_family:
+        try:
+            coerced = qgs_geom.coerceToType(wkb_enum)
+        except Exception:
+            coerced = []
+        if len(coerced) == 1:
+            candidate = coerced[0]
+            if (
+                candidate is not None
+                and not candidate.isNull()
+                and not candidate.isEmpty()
+                and QgsWkbTypes.geometryType(candidate.wkbType()) == target_family
+            ):
+                if (
+                    preserve_curve_type
+                    and target_is_curved
+                    and not QgsWkbTypes.isCurvedType(candidate.wkbType())
+                    and candidate.constGet() is not None
+                ):
+                    rec_curved = candidate.constGet().toCurveType()
+                    if rec_curved is not None:
+                        rec_geom = QgsGeometry(rec_curved)
+                        if not rec_geom.isNull() and not rec_geom.isEmpty():
+                            candidate = rec_geom
+                return candidate
+
+    return qgs_geom
 
 
 def _collect_polygons(geom: BaseGeometry, out: list[Polygon], min_area: float) -> None:
@@ -563,3 +760,84 @@ def merge_adjacent_polygons(neighbor: BaseGeometry, piece: BaseGeometry) -> Base
         return merged_nbr
 
     return merged
+
+
+def _collect_lines(geom: BaseGeometry, out: list[LineString], min_length: float) -> None:
+    if geom is None or geom.is_empty:
+        return
+    gtype = geom.geom_type
+    if gtype == "LineString":
+        if geom.length > min_length and geom.length > 0.0:
+            out.append(geom)
+    elif gtype == "LinearRing":
+        line = LineString(geom.coords)
+        if line.length > min_length and line.length > 0.0:
+            out.append(line)
+    elif gtype in ("MultiLineString", "GeometryCollection"):
+        for sub in geom.geoms:
+            _collect_lines(sub, out, min_length)
+
+
+def extract_linear(geom: BaseGeometry | None, min_length: float = 0.0) -> BaseGeometry:
+    """Extract only linear components, discarding points and polygonal areas."""
+    if geom is None or geom.is_empty:
+        return LineString()
+    parts: list[LineString] = []
+    _collect_lines(geom, parts, min_length)
+    if not parts:
+        return LineString()
+    if len(parts) == 1:
+        return parts[0]
+    return MultiLineString(parts)
+
+
+def _collect_points(geom: BaseGeometry, out: list[Point]) -> None:
+    if geom is None or geom.is_empty:
+        return
+    gtype = geom.geom_type
+    if gtype == "Point":
+        out.append(geom)
+    elif gtype in ("MultiPoint", "GeometryCollection"):
+        for sub in geom.geoms:
+            _collect_points(sub, out)
+
+
+def extract_points(geom: BaseGeometry | None) -> BaseGeometry:
+    """Extract only point components from a Shapely geometry."""
+    if geom is None or geom.is_empty:
+        return Point()
+    parts: list[Point] = []
+    _collect_points(geom, parts)
+    if not parts:
+        return Point()
+    if len(parts) == 1:
+        return parts[0]
+    return MultiPoint(parts)
+
+
+def vertex_interior_angle_deg(
+    p_prev: tuple[float, float],
+    p_curr: tuple[float, float],
+    p_next: tuple[float, float],
+) -> float:
+    """Compute interior angle in degrees [0, 180] at p_curr between p_prev and p_next."""
+    vx1 = float(p_prev[0]) - float(p_curr[0])
+    vy1 = float(p_prev[1]) - float(p_curr[1])
+    vx2 = float(p_next[0]) - float(p_curr[0])
+    vy2 = float(p_next[1]) - float(p_curr[1])
+    len1 = math.hypot(vx1, vy1)
+    len2 = math.hypot(vx2, vy2)
+    if len1 == 0.0 or len2 == 0.0:
+        return 180.0
+    cos_theta = max(-1.0, min(1.0, (vx1 * vx2 + vy1 * vy2) / (len1 * len2)))
+    return float(math.degrees(math.acos(cos_theta)))
+
+
+def build_marker_point(x: float, y: float) -> Point:
+    """Create a Point marker geometry at (x, y)."""
+    return Point(float(x), float(y))
+
+
+def endpoint_key(x: float, y: float, precision: int = 6) -> tuple[float, float]:
+    """Return a rounded coordinate tuple suitable for endpoint node hashing."""
+    return (round(float(x), precision) + 0.0, round(float(y), precision) + 0.0)
