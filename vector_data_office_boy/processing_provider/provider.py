@@ -5,6 +5,8 @@ from __future__ import annotations
 from pathlib import Path
 
 from vector_data_office_boy.processing_provider.algorithms import ALL_ALGORITHMS
+from vector_data_office_boy.processing_provider.algorithms_line import ALL_LINE_ALGORITHMS
+from vector_data_office_boy.processing_provider.algorithms_point import ALL_POINT_ALGORITHMS
 
 try:
     from qgis.core import QgsProcessingProvider
@@ -18,7 +20,7 @@ except ImportError:  # pragma: no cover - allows importing package outside QGIS
 
 
 class VectorDataOfficeBoyProvider(QgsProcessingProvider):
-    """Registers the 4 Scan and 4 Fix topology algorithms in QGIS Processing."""
+    """Registers all Point, Line, and Polygon Scan/Fix algorithms in QGIS Processing."""
 
     def id(self) -> str:
         """Return unique provider ID."""
@@ -30,7 +32,7 @@ class VectorDataOfficeBoyProvider(QgsProcessingProvider):
 
     def longName(self) -> str:
         """Return descriptive long provider name."""
-        return "Vector Data Office Boy - Polygon Topology Audit and Cleaning"
+        return "Vector Data Office Boy - Point, Line, and Polygon Topology Audit and Cleaning"
 
     def icon(self) -> QIcon:
         """Return plugin icon for the Processing Toolbox."""
@@ -42,10 +44,10 @@ class VectorDataOfficeBoyProvider(QgsProcessingProvider):
         return QIcon()
 
     def loadAlgorithms(self) -> None:
-        """Load all Scan and Fix algorithms into the provider."""
+        """Load all 30 Point, Line, and Polygon Scan and Fix algorithms."""
         if not QGIS_AVAILABLE:
             return
-        for alg_cls in ALL_ALGORITHMS:
+        for alg_cls in (*ALL_POINT_ALGORITHMS, *ALL_LINE_ALGORITHMS, *ALL_ALGORITHMS):
             self.addAlgorithm(alg_cls())
 
 

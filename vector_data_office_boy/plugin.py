@@ -7,28 +7,45 @@ from typing import Any
 
 from qgis.core import QgsApplication
 from qgis.PyQt.QtGui import QIcon
-from qgis.PyQt.QtWidgets import QAction
+
+try:
+    from qgis.PyQt.QtWidgets import QAction, QMenu, QToolButton
+except ImportError:  # pragma: no cover - PyQt6 moves QAction to QtGui
+    from qgis.PyQt.QtGui import QAction  # type: ignore[no-redef]
+    from qgis.PyQt.QtWidgets import QMenu, QToolButton
 
 from vector_data_office_boy.processing_provider import VectorDataOfficeBoyProvider
-from vector_data_office_boy.ui import OfficeBoyDialog
+from vector_data_office_boy.ui import (
+    LineTopologyDialog,
+    OfficeBoyDialog,
+    PointTopologyDialog,
+)
 
 
 class VectorDataOfficeBoyPlugin:
     """Integrates Vector Data Office Boy into QGIS Plugins menu, toolbar, and Processing."""
 
-    MENU_NAME = "&Vector Data Office Boy"
+    MENU_NAME = "Vector Data Office Boy"
 
     def __init__(self, iface: Any) -> None:
         """Store QGIS interface handle and initialize plugin state."""
         self.iface = iface
         self.plugin_dir = Path(__file__).resolve().parent
-        self.action: QAction | None = None
+        self.menu: QMenu | None = None
+        self.action_point: QAction | None = None
+        self.action_line: QAction | None = None
+        self.action_polygon: QAction | None = None
+        self.actions: list[QAction] = []
+        self.tool_button: QToolButton | None = None
+        self.toolbar_action: QAction | None = None
+        self.point_dialog: PointTopologyDialog | None = None
+        self.line_dialog: LineTopologyDialog | None = None
         self.dialog: OfficeBoyDialog | None = None
         self.provider: VectorDataOfficeBoyProvider | None = None
 
-    def _build_icon(self) -> QIcon:
-        """Load the plugin icon from resources/icon.png if present."""
-        icon_path = self.plugin_dir / "resources" / "icon.png"
+    def _build_icon(self, filename: str = "icon.png") -> QIcon:
+        """Load a plugin icon from resources/ if present."""
+        icon_path = self.plugin_dir / "resources" / filename
         if icon_path.is_file():
             return QIcon(str(icon_path))
         return QIcon()
@@ -43,41 +60,114 @@ class VectorDataOfficeBoyPlugin:
         if registry.providerById(self.provider.id()) is None:
             registry.addProvider(self.provider)
 
-    def initGui(self) -> None:
-        """Register toolbar button, Plugins menu item, and Processing provider."""
-        parent = self.iface.mainWindow() if self.iface is not None else None
-        self.action = QAction(
-            self._build_icon(),
-            "Vector Data Office Boy",
-            parent,
-        )
-        self.action.setObjectName("actionVectorDataOfficeBoy")
-        self.action.setStatusTip(
-            "Open Vector Data Office Boy topology auditing and geometry cleaning tool"
-        )
-        self.action.setToolTip("Vector Data Office Boy")
-        self.action.triggered.connect(self.run)
+    def _plugin_menu_parent(self) -> QMenu | None:
+        """Return iface.pluginMenu() safely even when iface is None or a minimal mock."""
+        if self.iface is None or not hasattr(self.iface, "pluginMenu"):
+            return None
+        return self.iface.pluginMenu()
 
-        if self.iface is not None:
-            self.iface.addPluginToMenu(self.MENU_NAME, self.action)
-            self.iface.addToolBarIcon(self.action)
+    def initGui(self) -> None:
+        """Register submenu under Plugins, dropdown toolbar button, and Processing provider."""
+        plugin_menu = self._plugin_menu_parent()
+        main_window = (
+            self.iface.mainWindow()
+            if (self.iface is not None and hasattr(self.iface, "mainWindow"))
+            else None
+        )
+        menu_parent = plugin_menu if plugin_menu is not None else main_window
+
+        self.menu = QMenu(self.MENU_NAME, menu_parent)
+        self.menu.setObjectName("menuVectorDataOfficeBoy")
+        self.menu.setIcon(self._build_icon("icon.png"))
+
+        self.action_point = QAction(
+            self._build_icon("icon_point.png"),
+            "Point Topology",
+            self.menu,
+        )
+        self.action_point.setObjectName("actionVdobPointTopology")
+        self.action_point.setStatusTip(
+            "Open Point Topology auditing and cleaning tool"
+        )
+        self.action_point.triggered.connect(self.run_point)
+
+        self.action_line = QAction(
+            self._build_icon("icon_line.png"),
+            "Line Topology",
+            self.menu,
+        )
+        self.action_line.setObjectName("actionVdobLineTopology")
+        self.action_line.setStatusTip(
+            "Open Line Topology auditing and cleaning tool"
+        )
+        self.action_line.triggered.connect(self.run_line)
+
+        self.action_polygon = QAction(
+            self._build_icon("icon_polygon.png"),
+            "Polygon Topology",
+            self.menu,
+        )
+        self.action_polygon.setObjectName("actionVdobPolygonTopology")
+        self.action_polygon.setStatusTip(
+            "Open Polygon Topology auditing and cleaning tool"
+        )
+        self.action_polygon.triggered.connect(self.run_polygon)
+
+        self.actions = [self.action_point, self.action_line, self.action_polygon]
+        for action in self.actions:
+            self.menu.addAction(action)
+
+        if plugin_menu is not None:
+            plugin_menu.addMenu(self.menu)
+
+        self.tool_button = QToolButton()
+        self.tool_button.setObjectName("toolButtonVectorDataOfficeBoy")
+        self.tool_button.setIcon(self._build_icon("icon.png"))
+        self.tool_button.setToolTip("Vector Data Office Boy")
+        self.tool_button.setPopupMode(QToolButton.ToolButtonPopupMode.InstantPopup)
+        self.tool_button.setMenu(self.menu)
+
+        if self.iface is not None and hasattr(self.iface, "addToolBarWidget"):
+            self.toolbar_action = self.iface.addToolBarWidget(self.tool_button)
 
         self.initProcessing()
 
-    def unload(self) -> None:
-        """Cleanly remove GUI items, close non-modal dialog, and unregister Processing."""
-        if self.dialog is not None:
-            self.dialog.cleanup()
-            self.dialog.close()
-            self.dialog.deleteLater()
-            self.dialog = None
+    def _close_dialog(self, attr_name: str) -> None:
+        """Cleanly disconnect, close, and dispose a managed non-modal dialog."""
+        dlg = getattr(self, attr_name, None)
+        if dlg is not None:
+            dlg.cleanup()
+            dlg.close()
+            dlg.deleteLater()
+            setattr(self, attr_name, None)
 
-        if self.action is not None:
-            if self.iface is not None:
-                self.iface.removePluginMenu(self.MENU_NAME, self.action)
-                self.iface.removeToolBarIcon(self.action)
-            self.action.deleteLater()
-            self.action = None
+    def unload(self) -> None:
+        """Cleanly remove GUI items, close non-modal dialogs, and unregister Processing."""
+        for attr_name in ("point_dialog", "line_dialog", "dialog"):
+            self._close_dialog(attr_name)
+
+        if self.toolbar_action is not None:
+            if self.iface is not None and hasattr(self.iface, "removeToolBarIcon"):
+                self.iface.removeToolBarIcon(self.toolbar_action)
+            self.toolbar_action = None
+
+        if self.tool_button is not None:
+            self.tool_button.deleteLater()
+            self.tool_button = None
+
+        plugin_menu = self._plugin_menu_parent()
+        if self.menu is not None:
+            if plugin_menu is not None:
+                plugin_menu.removeAction(self.menu.menuAction())
+            self.menu.deleteLater()
+            self.menu = None
+
+        for action in self.actions:
+            action.deleteLater()
+        self.actions = []
+        self.action_point = None
+        self.action_line = None
+        self.action_polygon = None
 
         if self.provider is not None:
             registry = QgsApplication.processingRegistry()
@@ -85,17 +175,39 @@ class VectorDataOfficeBoyPlugin:
                 registry.removeProvider(self.provider)
             self.provider = None
 
-    def run(self) -> None:
-        """Open the non-modal Vector Data Office Boy dialog."""
-        if self.dialog is None:
-            parent = self.iface.mainWindow() if self.iface is not None else None
-            self.dialog = OfficeBoyDialog(iface=self.iface, parent=parent)
+    def _show_dialog(self, attr_name: str, dialog_cls: type[Any]) -> None:
+        """Instantiate or raise one of the non-modal topology dialogs."""
+        dlg = getattr(self, attr_name, None)
+        if dlg is None:
+            parent = (
+                self.iface.mainWindow()
+                if (self.iface is not None and hasattr(self.iface, "mainWindow"))
+                else None
+            )
+            dlg = dialog_cls(iface=self.iface, parent=parent)
+            setattr(self, attr_name, dlg)
         else:
-            self.dialog.refresh_layers()
+            dlg.refresh_layers()
 
-        self.dialog.show()
-        self.dialog.raise_()
-        self.dialog.activateWindow()
+        dlg.show()
+        dlg.raise_()
+        dlg.activateWindow()
+
+    def run_point(self) -> None:
+        """Open the non-modal Point Topology dialog."""
+        self._show_dialog("point_dialog", PointTopologyDialog)
+
+    def run_line(self) -> None:
+        """Open the non-modal Line Topology dialog."""
+        self._show_dialog("line_dialog", LineTopologyDialog)
+
+    def run_polygon(self) -> None:
+        """Open the non-modal Polygon Topology dialog."""
+        self._show_dialog("dialog", OfficeBoyDialog)
+
+    def run(self) -> None:
+        """Backwards-compatible alias opening the Polygon Topology dialog."""
+        self.run_polygon()
 
 
 __all__ = ["VectorDataOfficeBoyPlugin"]
