@@ -110,9 +110,24 @@ PARAMETER_HELP_DOCS: dict[str, str] = {
     "spinCurveChordTol": build_help_html(
         "Curve Chord Tolerance (m)",
         "DoubleSpinBox (0.0001 to 5.0000 m) | Default: 0.0050 m",
-        "Maximum chord deviation (in meters) used when segmentizing curved line features such as "
-        "CircularString or CompoundCurve geometries.",
-        [],
+        "Controls how closely curved lines (such as CircularString or CompoundCurve in "
+        "GeoPackage/FileGDB layers) are traced when checking topology.",
+        [
+            (
+                "When to Increase:",
+                "Increase to <code>0.0200 - 0.1000 m</code> to speed up checks on large layers "
+                "with many long road or river curves. "
+                "<span class='example'>Example: On a regional highway dataset with thousands of "
+                "curved arcs, setting 0.0500 m cuts vertex count and speeds up scanning.</span>",
+            ),
+            (
+                "When to Decrease:",
+                "Decrease to <code>0.0010 m</code> for detailed engineering or utility plans where "
+                "arcs must match their exact radius. "
+                "<span class='example'>Example: Tight roundabout exit curves near parcel lines "
+                "stay faithful to CAD radii when lowered to 0.0010 m.</span>",
+            ),
+        ],
     ),
     "chkMergeConnectedFirst": build_help_html(
         "Merge Contiguous Segments Before Exploding",
@@ -122,7 +137,7 @@ PARAMETER_HELP_DOCS: dict[str, str] = {
         "parts into separate single-part features.",
         [],
         accent_color="#FF8C00",
-        badge_text="BIG 2.6",
+        badge_text="Orange #FF8C00",
     ),
     "btnScanLineMultipart": build_help_html(
         "Scan - 1.1 Must Be Single Part",
@@ -131,7 +146,7 @@ PARAMETER_HELP_DOCS: dict[str, str] = {
         "and generates a styled diagnostic line layer in <b>Orange (#FF8C00)</b>.",
         [],
         accent_color="#FF8C00",
-        badge_text="BIG 2.6",
+        badge_text="Orange #FF8C00",
     ),
     "btnFixLineMultipart": build_help_html(
         "Fix It - 1.1 Must Be Single Part",
@@ -140,16 +155,31 @@ PARAMETER_HELP_DOCS: dict[str, str] = {
         "duplicating original attributes onto each emitted segment.",
         [],
         accent_color="#FF8C00",
-        badge_text="BIG 2.6",
+        badge_text="Orange #FF8C00",
     ),
     "spinSelfOverlapMinLen": build_help_html(
         "Minimum Self-Overlap Length (m)",
         "DoubleSpinBox (0.0000 to 1000.0000 m) | Default: 0.0100 m",
-        "Minimum shared 1D overlap length (in meters) required for a feature folding back onto "
-        "itself to be reported and deduplicated.",
-        [],
+        "Shortest doubled-back overlap (in meters) inside a single line required to flag and "
+        "remove a self-overlap.",
+        [
+            (
+                "When to Increase:",
+                "Increase to <code>0.5000 - 2.0000 m</code> to focus on noticeable retraced lines "
+                "first and skip tiny GPS or digitizing folds. "
+                "<span class='example'>Example: Raising this to 1.0000 m catches long accidental "
+                "backtracks along a road while ignoring 5 cm vertex jitter.</span>",
+            ),
+            (
+                "When to Decrease:",
+                "Decrease to <code>0.0010 m</code> or <code>0.0000 m</code> for strict cleanup so "
+                "even tiny backtracked spikes are removed. "
+                "<span class='example'>Example: Before building a network topology graph, set "
+                "0.0000 m to remove every duplicate sub-segment.</span>",
+            ),
+        ],
         accent_color="#FF5500",
-        badge_text="BIG 2.4",
+        badge_text="Deep Orange #FF5500",
     ),
     "btnScanLineSelfOverlap": build_help_html(
         "Scan - 1.2 Must Not Self-Overlap",
@@ -158,7 +188,7 @@ PARAMETER_HELP_DOCS: dict[str, str] = {
         "styled line error layer.",
         [],
         accent_color="#FF5500",
-        badge_text="BIG 2.4",
+        badge_text="Deep Orange #FF5500",
     ),
     "btnFixLineSelfOverlap": build_help_html(
         "Fix It - 1.2 Must Not Self-Overlap",
@@ -166,7 +196,7 @@ PARAMETER_HELP_DOCS: dict[str, str] = {
         "Removes redundant doubled-back sub-segments while preserving non-overlapping geometry.",
         [],
         accent_color="#FF5500",
-        badge_text="BIG 2.4",
+        badge_text="Deep Orange #FF5500",
     ),
     "cmbSelfIntersectRule": build_help_html(
         "Self-Intersection Fix Rule",
@@ -185,16 +215,32 @@ PARAMETER_HELP_DOCS: dict[str, str] = {
             ),
         ],
         accent_color="#E6007A",
-        badge_text="BIG 2.3",
+        badge_text="Magenta #E6007A",
     ),
     "spinMaxLoopLen": build_help_html(
         "Max Loop Length to Remove (m)",
         "DoubleSpinBox (0.00 to 10000.00 m) | Default: 5.00 m",
-        "Maximum perimeter length (in meters) for an accidental self-intersecting loop to be "
-        "pruned automatically when <b>Remove Small Self-Intersecting Loop</b> is active.",
-        [],
+        "Maximum perimeter (in meters) for a closed self-intersecting loop to be deleted when "
+        "<b>Remove Small Self-Intersecting Loop</b> is selected. Loops longer than this are split "
+        "instead.",
+        [
+            (
+                "When to Increase:",
+                "Increase to <code>15.00 - 30.00 m</code> when cleaning messy GPS tracks or rough "
+                "digitizing that left larger accidental pigtails. "
+                "<span class='example'>Example: A 12 m GPS drift loop from pausing at a junction "
+                "gets removed automatically when set to 15.00 m.</span>",
+            ),
+            (
+                "When to Decrease:",
+                "Decrease to <code>0.50 - 2.00 m</code> to protect real cul-de-sac loops or small "
+                "roundabouts so they are split cleanly instead of deleted. "
+                "<span class='example'>Example: Keep at 1.00 m in urban street data so only tiny "
+                "digitizing twists are removed.</span>",
+            ),
+        ],
         accent_color="#E6007A",
-        badge_text="BIG 2.3",
+        badge_text="Magenta #E6007A",
     ),
     "btnScanLineSelfIntersect": build_help_html(
         "Scan - 1.3 Must Not Self-Intersect",
@@ -203,7 +249,7 @@ PARAMETER_HELP_DOCS: dict[str, str] = {
         "point error layer.",
         [],
         accent_color="#E6007A",
-        badge_text="BIG 2.3",
+        badge_text="Magenta #E6007A",
     ),
     "btnFixLineSelfIntersect": build_help_html(
         "Fix It - 1.3 Must Not Self-Intersect",
@@ -211,26 +257,55 @@ PARAMETER_HELP_DOCS: dict[str, str] = {
         "Repairs self-intersecting lines using the selected split or small-loop removal strategy.",
         [],
         accent_color="#E6007A",
-        badge_text="BIG 2.3",
+        badge_text="Magenta #E6007A",
     ),
     "spinMinCornerAngle": build_help_html(
         "Minimum Corner Angle (deg)",
         "DoubleSpinBox (1.0 to 179.0 deg) | Default: 30.0 deg",
-        "Interior angle threshold (in degrees) below which consecutive line segments are flagged as "
-        "unusually sharp road corners or digitizing kickbacks.",
-        [],
+        "Any interior corner sharper than this angle (in degrees) is flagged as a sharp bend or "
+        "digitizing spike.",
+        [
+            (
+                "When to Increase:",
+                "Increase to <code>45.0 - 70.0 deg</code> to catch more moderately sharp turns on "
+                "high-speed roads, rails, or generalized contours that should look smoother. "
+                "<span class='example'>Example: Highway routing lines with jerky 50-degree kinks "
+                "get flagged and rounded when set to 60.0 deg.</span>",
+            ),
+            (
+                "When to Decrease:",
+                "Decrease to <code>5.0 - 15.0 deg</code> to catch only extreme hairpin spikes while "
+                "leaving valid tight switchbacks or city corners alone. "
+                "<span class='example'>Example: Mountain switchback roads with real 25-degree "
+                "turns stay intact when set to 15.0 deg.</span>",
+            ),
+        ],
         accent_color="#0077FF",
-        badge_text="OSM Quality",
+        badge_text="Blue #0077FF",
     ),
     "spinMaxLegLen": build_help_html(
         "Max Adjacent Leg Length (m)",
         "DoubleSpinBox (0.00 to 10000.00 m) | Default: 0.00 m",
-        "Optional maximum leg length filter (in meters). Leave at <code>0.00 m</code> to inspect "
-        "all acute vertices regardless of leg length, or set a limit (e.g. <code>10.00 m</code>) "
-        "to target only short digitizing kickbacks.",
-        [],
+        "Limits detection to corners whose shorter neighboring segment is within this length (in "
+        "meters). Set to <code>0.00 m</code> to check all sharp corners regardless of length.",
+        [
+            (
+                "When to Increase:",
+                "Increase from <code>0.00 m</code> to a specific limit like <code>5.00 - 20.00 m</code> "
+                "to catch wider digitizing zigzags while ignoring real long hairpin turns. "
+                "<span class='example'>Example: Setting 10.00 m catches accidental 4 m spikes near "
+                "intersections without touching real 100 m hairpin bends.</span>",
+            ),
+            (
+                "When to Decrease:",
+                "Decrease to <code>0.50 - 2.00 m</code> (above zero) to clean only micro-glitches "
+                "caused by accidental double-clicks, or set <code>0.00 m</code> to turn the length "
+                "filter off completely. <span class='example'>Example: Set to 1.50 m to fix only "
+                "short vertex kickbacks under 1.5 meters.</span>",
+            ),
+        ],
         accent_color="#0077FF",
-        badge_text="OSM Quality",
+        badge_text="Blue #0077FF",
     ),
     "chkIgnoreJunctions": build_help_html(
         "Ignore Sharp Angles at Network Junctions",
@@ -239,12 +314,12 @@ PARAMETER_HELP_DOCS: dict[str, str] = {
         "acute highway ramp merges or Y-junctions are preserved.",
         [],
         accent_color="#0077FF",
-        badge_text="OSM Quality",
+        badge_text="Blue #0077FF",
     ),
     "cmbSharpCornerRule": build_help_html(
         "Sharp Corner Fix Rule",
         "ComboBox | Default: Round Corner with Bezier Fillet",
-        "Chooses how acute road corners are repaired during <b>Fix It</b>.",
+        "Chooses how acute corners are repaired during <b>Fix It</b>.",
         [
             (
                 "Strategies:",
@@ -257,24 +332,53 @@ PARAMETER_HELP_DOCS: dict[str, str] = {
             ),
         ],
         accent_color="#0077FF",
-        badge_text="OSM Quality",
+        badge_text="Blue #0077FF",
     ),
     "spinFilletDist": build_help_html(
         "Fillet Distance (m)",
         "DoubleSpinBox (0.10 to 1000.00 m) | Default: 3.00 m",
-        "Setback distance (in meters) along each incoming and outgoing segment from the corner "
-        "apex when constructing a rounded Bezier fillet.",
-        [],
+        "Distance (in meters) stepped back from the corner tip along both lines to start and end "
+        "the rounded Bezier curve.",
+        [
+            (
+                "When to Increase:",
+                "Increase to <code>5.00 - 15.00 m</code> to create wider, gentler curves on fast "
+                "roads, rivers, or coarse regional maps. "
+                "<span class='example'>Example: Arterial roads or railways look much smoother on "
+                "a 1:25,000 map when using a 10.00 m fillet.</span>",
+            ),
+            (
+                "When to Decrease:",
+                "Decrease to <code>0.50 - 1.50 m</code> in tight urban alleys or narrow corridors "
+                "so the curve does not cut across nearby buildings or sidewalks. "
+                "<span class='example'>Example: Small residential footpaths near parcel walls "
+                "stay inside the path corridor when using 1.00 m.</span>",
+            ),
+        ],
         accent_color="#0077FF",
-        badge_text="OSM Quality",
+        badge_text="Blue #0077FF",
     ),
     "spinSmoothSegments": build_help_html(
         "Bezier Smoothing Segments",
         "SpinBox (1 to 32) | Default: 5",
-        "Number of curve interpolation segments generated per rounded corner.",
-        [],
+        "Number of straight steps used to draw each rounded corner curve.",
+        [
+            (
+                "When to Increase:",
+                "Increase to <code>8 - 16</code> for very smooth, circular-looking curves on "
+                "large-scale maps or big fillet radii. "
+                "<span class='example'>Example: Using 10 segments with a 15 m fillet produces a "
+                "clean, natural highway bend without visible kinks.</span>",
+            ),
+            (
+                "When to Decrease:",
+                "Decrease to <code>2 - 4</code> to keep node counts low on small corner trims or "
+                "lightweight web maps. <span class='example'>Example: A 1 m corner fillet looks "
+                "smooth enough with just 3 segments and keeps file size small.</span>",
+            ),
+        ],
         accent_color="#0077FF",
-        badge_text="OSM Quality",
+        badge_text="Blue #0077FF",
     ),
     "btnScanLineSharpCorner": build_help_html(
         "Scan - 1.4 Sharp Road Cornering",
@@ -283,7 +387,7 @@ PARAMETER_HELP_DOCS: dict[str, str] = {
         "error layer styled in <b>Blue (#0077FF)</b>.",
         [],
         accent_color="#0077FF",
-        badge_text="OSM Quality",
+        badge_text="Blue #0077FF",
     ),
     "btnFixLineSharpCorner": build_help_html(
         "Fix It - 1.4 Sharp Road Cornering",
@@ -291,16 +395,31 @@ PARAMETER_HELP_DOCS: dict[str, str] = {
         "Smooths sharp corners with Bezier fillets or prunes spike vertices in place.",
         [],
         accent_color="#0077FF",
-        badge_text="OSM Quality",
+        badge_text="Blue #0077FF",
     ),
     "spinLineOverlapMinLen": build_help_html(
         "Minimum Line Overlap Length (m)",
         "DoubleSpinBox (0.0000 to 1000.0000 m) | Default: 0.0100 m",
-        "Minimum shared 1D collinear overlap length (in meters) between two features to be "
-        "flagged as an inter-line overlap.",
-        [],
+        "Shortest shared overlap length (in meters) between two different lines required to flag "
+        "an overlap error.",
+        [
+            (
+                "When to Increase:",
+                "Increase to <code>0.5000 - 2.0000 m</code> to review major duplicate road or "
+                "pipeline segments first without listing tiny endpoint rubs. "
+                "<span class='example'>Example: Set to 1.0000 m when auditing a city network to "
+                "spot whole overlapping blocks first.</span>",
+            ),
+            (
+                "When to Decrease:",
+                "Decrease to <code>0.0000 - 0.0010 m</code> for strict network cleaning so even "
+                "millimeter overlaps from coordinate rounding are caught. "
+                "<span class='example'>Example: Lower to 0.0001 m before exporting to a routing "
+                "engine or enterprise database.</span>",
+            ),
+        ],
         accent_color="#FF2400",
-        badge_text="BIG 2.1",
+        badge_text="Red #FF2400",
     ),
     "cmbOverlapElevField": build_help_html(
         "Elevation / Grade Mode (Line Overlap)",
@@ -320,16 +439,31 @@ PARAMETER_HELP_DOCS: dict[str, str] = {
             ),
         ],
         accent_color="#FF2400",
-        badge_text="BIG 2.1",
+        badge_text="Red #FF2400",
     ),
     "spinOverlapZTol": build_help_html(
         "Elevation / Z Tolerance (m)",
         "DoubleSpinBox (0.00 to 1000.00 m) | Default: 2.00 m",
-        "Minimum vertical separation (in meters) required to treat stacked lines as separate "
-        "grade-level structures rather than overlaps.",
-        [],
+        "Minimum vertical difference (in meters) needed to treat two overlapping lines as "
+        "separate levels (like a bridge over a road) instead of a conflict.",
+        [
+            (
+                "When to Increase:",
+                "Increase to <code>4.00 - 8.00 m</code> when stacked roads or pipes have noisy Z "
+                "elevation values so minor height wobble is not treated as separate decks. "
+                "<span class='example'>Example: DEM-draped road lines with 3 m height inaccuracy "
+                "need 5.00 m so true duplicate lines on the same ground level are still caught.</span>",
+            ),
+            (
+                "When to Decrease:",
+                "Decrease to <code>0.50 - 1.50 m</code> for tightly stacked underground pipes or "
+                "low pedestrian bridges with accurate vertical surveys. "
+                "<span class='example'>Example: Water and fiber ducts buried 1.0 m apart vertically "
+                "stay safely separated when set to 0.80 m.</span>",
+            ),
+        ],
         accent_color="#FF2400",
-        badge_text="BIG 2.1",
+        badge_text="Red #FF2400",
     ),
     "cmbLineOverlapRule": build_help_html(
         "Line Overlap Resolution Rule",
@@ -338,7 +472,7 @@ PARAMETER_HELP_DOCS: dict[str, str] = {
         "the overlapping portion subtracted.",
         [],
         accent_color="#FF2400",
-        badge_text="BIG 2.1",
+        badge_text="Red #FF2400",
     ),
     "btnScanLineOverlap": build_help_html(
         "Scan - 2.1 Must Not Overlap",
@@ -347,7 +481,7 @@ PARAMETER_HELP_DOCS: dict[str, str] = {
         "error layer in <b>Red (#FF2400)</b>.",
         [],
         accent_color="#FF2400",
-        badge_text="BIG 2.1",
+        badge_text="Red #FF2400",
     ),
     "btnFixLineOverlap": build_help_html(
         "Fix It - 2.1 Must Not Overlap",
@@ -356,7 +490,7 @@ PARAMETER_HELP_DOCS: dict[str, str] = {
         "the selected resolution rule.",
         [],
         accent_color="#FF2400",
-        badge_text="BIG 2.1",
+        badge_text="Red #FF2400",
     ),
     "cmbIntersectElevField": build_help_html(
         "Elevation / Grade Mode (Line Intersect)",
@@ -365,15 +499,30 @@ PARAMETER_HELP_DOCS: dict[str, str] = {
         "intersection splitting when Z coordinates or elevation fields differ beyond tolerance.",
         [],
         accent_color="#D90429",
-        badge_text="BIG 2.2",
+        badge_text="Crimson #D90429",
     ),
     "spinIntersectZTol": build_help_html(
         "Elevation / Z Tolerance (m)",
         "DoubleSpinBox (0.00 to 1000.00 m) | Default: 2.00 m",
-        "Vertical clearance threshold (in meters) for grade-separated intersection exemption.",
-        [],
+        "Minimum vertical clearance (in meters) between two crossing lines for them to be treated "
+        "as a bridge/tunnel crossing instead of an intersection error.",
+        [
+            (
+                "When to Increase:",
+                "Increase to <code>4.00 - 8.00 m</code> when height values are approximate so "
+                "normal flat ground crossings are not falsely treated as overpasses. "
+                "<span class='example'>Example: Two surface roads draped on rough terrain with a "
+                "2.5 m Z offset still split at the junction when set to 4.00 m.</span>",
+            ),
+            (
+                "When to Decrease:",
+                "Decrease to <code>0.50 - 1.50 m</code> when surveyed pipes or shallow underpasses "
+                "cross with small vertical spacing. <span class='example'>Example: Two utility "
+                "lines separated by 1.2 m vertically stay unsplit when set to 1.00 m.</span>",
+            ),
+        ],
         accent_color="#D90429",
-        badge_text="BIG 2.2",
+        badge_text="Crimson #D90429",
     ),
     "cmbLineIntersectRule": build_help_html(
         "Intersection Resolution Rule",
@@ -391,16 +540,30 @@ PARAMETER_HELP_DOCS: dict[str, str] = {
             ),
         ],
         accent_color="#D90429",
-        badge_text="BIG 2.2",
+        badge_text="Crimson #D90429",
     ),
     "spinMaxTrimLen": build_help_html(
         "Max Tail Length to Trim (m)",
         "DoubleSpinBox (0.00 to 10000.00 m) | Default: 3.00 m",
-        "Maximum crossing tail length (in meters) trimmed automatically when <b>Trim Short Tail</b> "
-        "is selected.",
-        [],
+        "Maximum crossing overshoot tail (in meters) trimmed off when <b>Trim Short Tail</b> is "
+        "active. Longer crossings are split cleanly instead.",
+        [
+            (
+                "When to Increase:",
+                "Increase to <code>5.00 - 15.00 m</code> when rough digitizing left long side-road "
+                "tails poking past main arterial lines. <span class='example'>Example: A 6 m "
+                "overshoot at a T-intersection is trimmed cleanly instead of creating a tiny stub "
+                "when set to 8.00 m.</span>",
+            ),
+            (
+                "When to Decrease:",
+                "Decrease to <code>0.50 - 1.50 m</code> to protect short real street stubs, cul-de-sacs, "
+                "or spur lines from being deleted. <span class='example'>Example: Short 2.5 m lane "
+                "connectors remain split rather than trimmed when lowered to 1.00 m.</span>",
+            ),
+        ],
         accent_color="#D90429",
-        badge_text="BIG 2.2",
+        badge_text="Crimson #D90429",
     ),
     "btnScanLineIntersect": build_help_html(
         "Scan - 2.2 Must Not Intersect",
@@ -409,7 +572,7 @@ PARAMETER_HELP_DOCS: dict[str, str] = {
         "diagnostic layer.",
         [],
         accent_color="#D90429",
-        badge_text="BIG 2.2",
+        badge_text="Crimson #D90429",
     ),
     "btnFixLineIntersect": build_help_html(
         "Fix It - 2.2 Must Not Intersect",
@@ -417,16 +580,31 @@ PARAMETER_HELP_DOCS: dict[str, str] = {
         "Splits crossing lines into clean graph edges (or trims short overshoot tails) in place.",
         [],
         accent_color="#D90429",
-        badge_text="BIG 2.2",
+        badge_text="Crimson #D90429",
     ),
     "spinTouchInteriorTol": build_help_html(
         "Endpoint Snap Tolerance (m)",
         "DoubleSpinBox (0.00000 to 10.00000 m) | Default: 0.00010 m",
-        "Distance tolerance (in meters) for detecting an endpoint touching the interior of "
-        "another line (un-split T-junction).",
-        [],
+        "Maximum distance (in meters) from a line endpoint to the middle of another line to be "
+        "flagged and split as an un-noded T-junction.",
+        [
+            (
+                "When to Increase:",
+                "Increase to <code>0.01000 - 0.10000 m</code> when vertices suffer from coordinate "
+                "rounding or shapefile precision shift so nearly-touching T-junctions still split. "
+                "<span class='example'>Example: Imported CAD lines stopping 2 cm short of a road "
+                "centerline get snapped and split when set to 0.05000 m.</span>",
+            ),
+            (
+                "When to Decrease:",
+                "Decrease to <code>0.00000 - 0.00010 m</code> for high-precision data where only "
+                "exact touching T-junctions should split target lines. "
+                "<span class='example'>Example: Dense utility lines running 5 cm beside a main "
+                "trench stay separate when left at 0.00010 m.</span>",
+            ),
+        ],
         accent_color="#00B4D8",
-        badge_text="BIG 2.8",
+        badge_text="Cyan #00B4D8",
     ),
     "btnScanLineTouchInterior": build_help_html(
         "Scan - 2.3 Must Not Touch Interior",
@@ -435,7 +613,7 @@ PARAMETER_HELP_DOCS: dict[str, str] = {
         "node split.",
         [],
         accent_color="#00B4D8",
-        badge_text="BIG 2.8",
+        badge_text="Cyan #00B4D8",
     ),
     "btnFixLineTouchInterior": build_help_html(
         "Fix It - 2.3 Must Not Touch Interior",
@@ -444,7 +622,7 @@ PARAMETER_HELP_DOCS: dict[str, str] = {
         "topological node.",
         [],
         accent_color="#00B4D8",
-        badge_text="BIG 2.8",
+        badge_text="Cyan #00B4D8",
     ),
     "cmbDangleMode": build_help_html(
         "Dangle Detection Mode",
@@ -463,25 +641,53 @@ PARAMETER_HELP_DOCS: dict[str, str] = {
             ),
         ],
         accent_color="#9B30FF",
-        badge_text="BIG 2.7",
+        badge_text="Purple #9B30FF",
     ),
     "spinMaxDangleDist": build_help_html(
         "Max Undershoot Snap Distance (m)",
         "DoubleSpinBox (0.01 to 1000.00 m) | Default: 3.00 m",
-        "Maximum gap distance (in meters) between a dangling endpoint and a nearby target line "
-        "for undershoot detection and snapping.",
-        [],
+        "Maximum gap (in meters) between a dangling endpoint and a nearby line for it to be "
+        "flagged and snapped during Fix It.",
+        [
+            (
+                "When to Increase:",
+                "Increase to <code>5.00 - 15.00 m</code> to reconnect bigger digitizing gaps or "
+                "disconnected survey batches. <span class='example'>Example: Road ends stopping 6 m "
+                "short of a highway centerline get snapped cleanly when set to 8.00 m.</span>",
+            ),
+            (
+                "When to Decrease:",
+                "Decrease to <code>0.30 - 1.00 m</code> in dense urban blocks so dead-end alleys "
+                "do not accidentally snap onto a nearby parallel street. "
+                "<span class='example'>Example: A real cul-de-sac 2 m away from a neighboring "
+                "street stays untouched when set to 0.50 m.</span>",
+            ),
+        ],
         accent_color="#9B30FF",
-        badge_text="BIG 2.7",
+        badge_text="Purple #9B30FF",
     ),
     "spinMaxOvershootLen": build_help_html(
         "Max Overshoot Length (m)",
         "DoubleSpinBox (0.00 to 1000.00 m) | Default: 3.00 m",
-        "Maximum free tail length (in meters) beyond a crossing intersection to classify and trim "
-        "as an overshoot.",
-        [],
+        "Maximum short tail length (in meters) extending past an intersection to treat as an "
+        "accidental overshoot and trim away.",
+        [
+            (
+                "When to Increase:",
+                "Increase to <code>5.00 - 12.00 m</code> when coarse digitizing or CAD imports left "
+                "longer crossing tails poking out past roads or contour lines. "
+                "<span class='example'>Example: A 7 m contour tail sticking past a watershed ridge "
+                "is trimmed automatically when set to 10.00 m.</span>",
+            ),
+            (
+                "When to Decrease:",
+                "Decrease to <code>0.50 - 1.50 m</code> to protect short real dead-end driveways or "
+                "stub pipes connected near a junction. <span class='example'>Example: Real 2.5 m "
+                "service stubs keep their geometry when lowered to 1.00 m.</span>",
+            ),
+        ],
         accent_color="#9B30FF",
-        badge_text="BIG 2.7",
+        badge_text="Purple #9B30FF",
     ),
     "cmbAoiLayer": build_help_html(
         "AOI Boundary (Exempt Perimeter)",
@@ -500,16 +706,31 @@ PARAMETER_HELP_DOCS: dict[str, str] = {
             ),
         ],
         accent_color="#9B30FF",
-        badge_text="BIG 2.7",
+        badge_text="Purple #9B30FF",
     ),
     "spinAoiEdgeTol": build_help_html(
         "AOI Edge Tolerance (m)",
         "DoubleSpinBox (0.00 to 1000.00 m) | Default: 1.00 m",
-        "Buffer tolerance (in meters) along the active AOI boundary within which free endpoints "
-        "are treated as valid map-edge terminations.",
-        [],
+        "Distance buffer (in meters) around the AOI boundary within which free endpoints are "
+        "ignored as valid map-edge exits.",
+        [
+            (
+                "When to Increase:",
+                "Increase to <code>3.00 - 10.00 m</code> when road or river lines were clipped "
+                "roughly against a coarse administrative boundary and stop slightly inside it. "
+                "<span class='example'>Example: Roads ending 4 m shy of a district boundary polygon "
+                "are safely ignored when set to 5.00 m.</span>",
+            ),
+            (
+                "When to Decrease:",
+                "Decrease to <code>0.05 - 0.50 m</code> when lines were clipped cleanly to an exact "
+                "polygon border so real interior dangles near the edge still get checked. "
+                "<span class='example'>Example: A dangling street 0.8 m inside an exact survey "
+                "tile border still flags for snap when set to 0.20 m.</span>",
+            ),
+        ],
         accent_color="#9B30FF",
-        badge_text="BIG 2.7",
+        badge_text="Purple #9B30FF",
     ),
     "cmbUndershootRule": build_help_html(
         "Undershoot Repair Rule",
@@ -527,7 +748,7 @@ PARAMETER_HELP_DOCS: dict[str, str] = {
             ),
         ],
         accent_color="#9B30FF",
-        badge_text="BIG 2.7",
+        badge_text="Purple #9B30FF",
     ),
     "chkSplitTargetAtSnap": build_help_html(
         "Split Target Line at Snap Junction",
@@ -536,7 +757,7 @@ PARAMETER_HELP_DOCS: dict[str, str] = {
         "does not create a new T-junction error.",
         [],
         accent_color="#9B30FF",
-        badge_text="BIG 2.7",
+        badge_text="Purple #9B30FF",
     ),
     "chkTrimOvershoots": build_help_html(
         "Trim Detected Overshoots During Fix It",
@@ -544,7 +765,7 @@ PARAMETER_HELP_DOCS: dict[str, str] = {
         "Removes short overshoot tails beyond intersections during dangle repair.",
         [],
         accent_color="#9B30FF",
-        badge_text="BIG 2.7",
+        badge_text="Purple #9B30FF",
     ),
     "btnScanLineDangle": build_help_html(
         "Scan - 3.1 Must Not Have Dangles",
@@ -553,7 +774,7 @@ PARAMETER_HELP_DOCS: dict[str, str] = {
         "error layer in <b>Purple (#9B30FF)</b>.",
         [],
         accent_color="#9B30FF",
-        badge_text="BIG 2.7",
+        badge_text="Purple #9B30FF",
     ),
     "btnFixLineDangle": build_help_html(
         "Fix It - 3.1 Must Not Have Dangles",
@@ -562,7 +783,7 @@ PARAMETER_HELP_DOCS: dict[str, str] = {
         "in place.",
         [],
         accent_color="#9B30FF",
-        badge_text="BIG 2.7",
+        badge_text="Purple #9B30FF",
     ),
     "cmbPseudoAttrField": build_help_html(
         "Attribute Matching Mode (Pseudo-Nodes)",
@@ -582,16 +803,31 @@ PARAMETER_HELP_DOCS: dict[str, str] = {
             ),
         ],
         accent_color="#FFD700",
-        badge_text="BIG 2.5",
+        badge_text="Yellow #FFD700",
     ),
     "spinPseudoSnapTol": build_help_html(
         "Endpoint Snap Tolerance (m)",
         "DoubleSpinBox (0.00000 to 10.00000 m) | Default: 0.00010 m",
-        "Snap radius (in meters) used to cluster coincident degree-2 endpoints when identifying "
-        "and welding pseudo-nodes.",
-        [],
+        "Maximum distance (in meters) between two connected segment endpoints for them to be "
+        "paired at a degree-2 pseudo-node and merged.",
+        [
+            (
+                "When to Increase:",
+                "Increase to <code>0.00500 - 0.05000 m</code> when adjacent segments drifted apart "
+                "slightly due to projection shifts or shapefile rounding. "
+                "<span class='example'>Example: Reprojected contour lines with 1 cm gaps between "
+                "equal-elevation pieces still merge cleanly when set to 0.02000 m.</span>",
+            ),
+            (
+                "When to Decrease:",
+                "Decrease to <code>0.00000 - 0.00010 m</code> on cleanly snapped CAD or topological "
+                "networks so only truly touching endpoints are welded. "
+                "<span class='example'>Example: Separate parallel cables 2 cm apart stay distinct "
+                "when kept at 0.00010 m.</span>",
+            ),
+        ],
         accent_color="#FFD700",
-        badge_text="BIG 2.5",
+        badge_text="Yellow #FFD700",
     ),
     "btnScanLinePseudoNode": build_help_html(
         "Scan - 4.1 Must Not Have Pseudo Nodes",
@@ -600,7 +836,7 @@ PARAMETER_HELP_DOCS: dict[str, str] = {
         "a point error layer in <b>Yellow (#FFD700)</b>.",
         [],
         accent_color="#FFD700",
-        badge_text="BIG 2.5",
+        badge_text="Yellow #FFD700",
     ),
     "btnFixLinePseudoNode": build_help_html(
         "Fix It - 4.1 Must Not Have Pseudo Nodes",
@@ -609,7 +845,7 @@ PARAMETER_HELP_DOCS: dict[str, str] = {
         "chains while preserving junctions (degree &gt;= 3) and attribute transitions.",
         [],
         accent_color="#FFD700",
-        badge_text="BIG 2.5",
+        badge_text="Yellow #FFD700",
     ),
 }
 

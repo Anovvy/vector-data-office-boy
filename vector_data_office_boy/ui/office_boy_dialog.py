@@ -266,19 +266,23 @@ PARAMETER_HELP_DOCS: dict[str, str] = {
     "spinCurveChordTol": _build_help_html(
         "Curve Chord Tolerance (m)",
         "DoubleSpinBox (0.0001 to 5.0000 m, 4 decimals) | Default: 0.0050 m",
-        "Maximum chord deviation (in meters) used when tessellating true curved geometries "
-        "(such as CircularString, CurvePolygon, or MultiSurface in GeoPackage/FileGDB sources) "
-        "during topological analysis.",
+        "Maximum chord deviation (in meters) used when converting true curved segments "
+        "(such as CircularString or CurvePolygon in GeoPackage/FileGDB layers) into dense "
+        "vertices during analysis.",
         [
+            (
+                "When to Increase:",
+                "Increase to <code>0.0200 - 0.1000 m</code> to reduce vertex counts and speed up "
+                "processing on large datasets with many curved boundaries. "
+                "<span class='example'>Example: On a regional zoning layer with thousands of long "
+                "curved river borders, raising this to 0.0500 m avoids slow polygon operations.</span>",
+            ),
             (
                 "When to Decrease:",
                 "Decrease to <code>0.0010 m</code> for high-precision engineering or cadastral "
-                "arcs where curved boundaries must follow surveyed radii closely.",
-            ),
-            (
-                "When to Increase:",
-                "Increase to <code>0.0200 - 0.1000 m</code> to reduce vertex density and speed up "
-                "processing on large regional datasets with many long curved arcs.",
+                "arcs that must follow the true mathematical radius closely. "
+                "<span class='example'>Example: Parcel roundabout curves adjacent to strict zero-gap "
+                "borders stay accurate when lowered to 0.0010 m.</span>",
             ),
         ],
     ),
@@ -325,7 +329,7 @@ PARAMETER_HELP_DOCS: dict[str, str] = {
             (
                 "When to Decrease:",
                 "Decrease to <code>0.10 - 0.50 deg</code> when working with precision urban parcel "
-                "maps (RDTR) or engineered building footprints that contain legitimate narrow corners. "
+                "maps or engineered building footprints that contain legitimate narrow corners. "
                 "<span class='example'>Example: A sharp 0.8-degree triangular road junction corner should "
                 "not be collapsed, so lowering the threshold to 0.25 deg protects it while still "
                 "catching true 0.05-degree spikes.</span>",

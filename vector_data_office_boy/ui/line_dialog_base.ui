@@ -193,7 +193,7 @@
              </property>
              <widget class="QWidget" name="tabGeomShape">
               <attribute name="title">
-               <string>1. Geometry &amp; Shape</string>
+               <string>1. Geometry &amp;&amp; Shape</string>
               </attribute>
               <layout class="QVBoxLayout" name="vboxTabGeomShape">
                <property name="leftMargin">
@@ -232,7 +232,7 @@
                    <item>
                     <widget class="QGroupBox" name="grpLineMultipart">
                      <property name="title">
-                      <string>1.1 Must Be Single Part (BIG 2.6)</string>
+                      <string>1.1 Must Be Single Part</string>
                      </property>
                      <layout class="QVBoxLayout" name="vboxLineMultipart">
                       <property name="spacing">
@@ -281,7 +281,7 @@
                    <item>
                     <widget class="QGroupBox" name="grpLineSelfOverlap">
                      <property name="title">
-                      <string>1.2 Must Not Self-Overlap (BIG 2.4)</string>
+                      <string>1.2 Must Not Self-Overlap</string>
                      </property>
                      <layout class="QVBoxLayout" name="vboxLineSelfOverlap">
                       <property name="spacing">
@@ -356,7 +356,7 @@
                    <item>
                     <widget class="QGroupBox" name="grpLineSelfIntersect">
                      <property name="title">
-                      <string>1.3 Must Not Self-Intersect (BIG 2.3)</string>
+                      <string>1.3 Must Not Self-Intersect</string>
                      </property>
                      <layout class="QVBoxLayout" name="vboxLineSelfIntersect">
                       <property name="spacing">
@@ -452,7 +452,7 @@
                    <item>
                     <widget class="QGroupBox" name="grpLineSharpCorner">
                      <property name="title">
-                      <string>1.4 Sharp Road Cornering (OSM Quality)</string>
+                      <string>1.4 Sharp Road Cornering</string>
                      </property>
                      <layout class="QVBoxLayout" name="vboxLineSharpCorner">
                       <property name="spacing">
@@ -693,7 +693,7 @@
                    <item>
                     <widget class="QGroupBox" name="grpLineOverlap">
                      <property name="title">
-                      <string>2.1 Must Not Overlap (BIG 2.1)</string>
+                      <string>2.1 Must Not Overlap</string>
                      </property>
                      <layout class="QVBoxLayout" name="vboxLineOverlap">
                       <property name="spacing">
@@ -836,7 +836,7 @@
                    <item>
                     <widget class="QGroupBox" name="grpLineIntersect">
                      <property name="title">
-                      <string>2.2 Must Not Intersect (BIG 2.2)</string>
+                      <string>2.2 Must Not Intersect</string>
                      </property>
                      <layout class="QVBoxLayout" name="vboxLineIntersect">
                       <property name="spacing">
@@ -974,7 +974,7 @@
                    <item>
                     <widget class="QGroupBox" name="grpLineTouchInterior">
                      <property name="title">
-                      <string>2.3 Must Not Touch Interior (BIG 2.8)</string>
+                      <string>2.3 Must Not Touch Interior</string>
                      </property>
                      <layout class="QVBoxLayout" name="vboxLineTouchInterior">
                       <property name="spacing">
@@ -1106,7 +1106,7 @@
                    <item>
                     <widget class="QGroupBox" name="grpLineDangle">
                      <property name="title">
-                      <string>3.1 Must Not Have Dangles (BIG 2.7)</string>
+                      <string>3.1 Must Not Have Dangles</string>
                      </property>
                      <layout class="QVBoxLayout" name="vboxLineDangle">
                       <property name="spacing">
@@ -1368,7 +1368,7 @@
                    <item>
                     <widget class="QGroupBox" name="grpLinePseudoNode">
                      <property name="title">
-                      <string>4.1 Must Not Have Pseudo Nodes (BIG 2.5)</string>
+                      <string>4.1 Must Not Have Pseudo Nodes</string>
                      </property>
                      <layout class="QVBoxLayout" name="vboxLinePseudoNode">
                       <property name="spacing">

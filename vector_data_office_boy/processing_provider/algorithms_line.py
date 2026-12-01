@@ -137,7 +137,7 @@ class _BaseLineFixAlgorithm(_BaseLineAlgorithm):
 
 
 # ---------------------------------------------------------------------------
-# 1.1 Must Be Single Part (BIG 2.6)
+# 1.1 Must Be Single Part
 # ---------------------------------------------------------------------------
 
 
@@ -151,7 +151,7 @@ class ScanLineMultipartsAlgorithm(_BaseLineLinearErrorScanAlgorithm):
     _section_label = "1.1 Must Be Single Part"
     _short_help = (
         "Detects MultiLineString features containing multiple disconnected or unmerged parts "
-        "(BIG 2.6 Must Be Single Part) and outputs a styled diagnostic line layer."
+        "and outputs a styled diagnostic line layer."
     )
 
     def initAlgorithm(self, config: dict[str, Any] | None = None) -> None:
@@ -223,7 +223,7 @@ class FixLineMultipartsAlgorithm(_BaseLineFixAlgorithm):
 
 
 # ---------------------------------------------------------------------------
-# 1.2 Must Not Self-Overlap (BIG 2.4)
+# 1.2 Must Not Self-Overlap
 # ---------------------------------------------------------------------------
 
 
@@ -239,7 +239,7 @@ class ScanLineSelfOverlapsAlgorithm(_BaseLineLinearErrorScanAlgorithm):
     _section_label = "1.2 Must Not Self-Overlap"
     _short_help = (
         "Detects sub-segments where a single line feature doubles back over itself "
-        "(BIG 2.4 Must Not Self-Overlap)."
+        "and outputs a styled diagnostic line layer."
     )
 
     def initAlgorithm(self, config: dict[str, Any] | None = None) -> None:
@@ -320,7 +320,7 @@ class FixLineSelfOverlapsAlgorithm(_BaseLineFixAlgorithm):
 
 
 # ---------------------------------------------------------------------------
-# 1.3 Must Not Self-Intersect (BIG 2.3)
+# 1.3 Must Not Self-Intersect
 # ---------------------------------------------------------------------------
 
 
@@ -333,8 +333,8 @@ class ScanLineSelfIntersectionsAlgorithm(_BaseLineAlgorithm):
     _group_id = "line_scan"
     _section_label = "1.3 Must Not Self-Intersect"
     _short_help = (
-        "Detects interior self-crossings inside individual line features (BIG 2.3 Must Not "
-        "Self-Intersect) and outputs a diagnostic point error layer."
+        "Detects interior self-crossings inside individual line features "
+        "and outputs a diagnostic point error layer."
     )
 
     def initAlgorithm(self, config: dict[str, Any] | None = None) -> None:
@@ -417,7 +417,7 @@ class FixLineSelfIntersectionsAlgorithm(_BaseLineFixAlgorithm):
 
 
 # ---------------------------------------------------------------------------
-# 1.4 Sharp Road Cornering (OSM Quality)
+# 1.4 Sharp Road Cornering
 # ---------------------------------------------------------------------------
 
 
@@ -466,7 +466,7 @@ class ScanLineSharpCornersAlgorithm(_BaseLineSharpCornerAlgorithm):
     _group_id = "line_scan"
     _section_label = "1.4 Sharp Road Cornering"
     _short_help = (
-        "Detects interior line vertices sharper than Minimum Corner Angle (OSM Quality), "
+        "Detects interior line vertices sharper than Minimum Corner Angle, "
         "optionally ignoring network junctions."
     )
 
@@ -576,7 +576,7 @@ class FixLineSharpCornersAlgorithm(_BaseLineSharpCornerAlgorithm, _BaseLineFixAl
 
 
 # ---------------------------------------------------------------------------
-# 2.1 Must Not Overlap (BIG 2.1)
+# 2.1 Must Not Overlap
 # ---------------------------------------------------------------------------
 
 
@@ -635,7 +635,7 @@ class ScanLineOverlapsAlgorithm(_BaseLineOverlapAlgorithm, _BaseLineLinearErrorS
     _group_id = "line_scan"
     _section_label = "2.1 Must Not Overlap"
     _short_help = (
-        "Detects pairwise collinear overlaps between line features (BIG 2.1 Must Not Overlap) "
+        "Detects pairwise collinear overlaps between line features "
         "with optional 3D Z or elevation field separation."
     )
 
@@ -721,7 +721,7 @@ class FixLineOverlapsAlgorithm(_BaseLineOverlapAlgorithm, _BaseLineFixAlgorithm)
 
 
 # ---------------------------------------------------------------------------
-# 2.2 Must Not Intersect (BIG 2.2)
+# 2.2 Must Not Intersect
 # ---------------------------------------------------------------------------
 
 
@@ -769,8 +769,8 @@ class ScanLineIntersectionsAlgorithm(_BaseLineIntersectAlgorithm):
     _group_id = "line_scan"
     _section_label = "2.2 Must Not Intersect"
     _short_help = (
-        "Detects un-noded interior crossing points between separate line features (BIG 2.2 Must "
-        "Not Intersect), respecting optional elevation separation."
+        "Detects un-noded interior crossing points between separate line features, "
+        "respecting optional elevation separation."
     )
 
     def initAlgorithm(self, config: dict[str, Any] | None = None) -> None:
@@ -865,7 +865,7 @@ class FixLineIntersectionsAlgorithm(_BaseLineIntersectAlgorithm, _BaseLineFixAlg
 
 
 # ---------------------------------------------------------------------------
-# 2.3 Must Not Touch Interior (BIG 2.8)
+# 2.3 Must Not Touch Interior
 # ---------------------------------------------------------------------------
 
 
@@ -895,8 +895,7 @@ class ScanLineTouchInteriorAlgorithm(_BaseLineTouchInteriorAlgorithm):
     _group_id = "line_scan"
     _section_label = "2.3 Must Not Touch Interior"
     _short_help = (
-        "Detects endpoints touching the interior of another line segment without a shared vertex "
-        "(BIG 2.8 Must Not Touch Interior)."
+        "Detects endpoints touching the interior of another line segment without a shared vertex."
     )
 
     def initAlgorithm(self, config: dict[str, Any] | None = None) -> None:
@@ -955,7 +954,7 @@ class FixLineTouchInteriorAlgorithm(_BaseLineTouchInteriorAlgorithm, _BaseLineFi
 
 
 # ---------------------------------------------------------------------------
-# 3.1 Must Not Have Dangles (BIG 2.7)
+# 3.1 Must Not Have Dangles
 # ---------------------------------------------------------------------------
 
 
@@ -1056,7 +1055,7 @@ class ScanLineDanglesAlgorithm(_BaseLineDangleAlgorithm):
     _section_label = "3.1 Must Not Have Dangles"
     _short_help = (
         "Detects line dangles (undershoots, overshoots, and optional free endpoints) while "
-        "supporting AOI perimeter exemption (BIG 2.7 Must Not Have Dangles)."
+        "supporting AOI perimeter exemption."
     )
 
     def initAlgorithm(self, config: dict[str, Any] | None = None) -> None:
@@ -1171,7 +1170,7 @@ class FixLineDanglesAlgorithm(_BaseLineDangleAlgorithm, _BaseLineFixAlgorithm):
 
 
 # ---------------------------------------------------------------------------
-# 4.1 Must Not Have Pseudo Nodes (BIG 2.5)
+# 4.1 Must Not Have Pseudo Nodes
 # ---------------------------------------------------------------------------
 
 
@@ -1220,7 +1219,7 @@ class ScanLinePseudoNodesAlgorithm(_BaseLinePseudoNodeAlgorithm):
     _section_label = "4.1 Must Not Have Pseudo Nodes"
     _short_help = (
         "Detects unnecessary degree-2 pseudo-nodes between line segments matching the selected "
-        "attribute comparison rule (BIG 2.5 Must Not Have Pseudo Nodes)."
+        "attribute comparison rule."
     )
 
     def initAlgorithm(self, config: dict[str, Any] | None = None) -> None:

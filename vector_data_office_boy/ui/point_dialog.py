@@ -85,25 +85,41 @@ PARAMETER_HELP_DOCS: dict[str, str] = {
     "spinCurveChordTol": build_help_html(
         "Curve Chord Tolerance (m)",
         "DoubleSpinBox (0.0001 to 5.0000 m) | Default: 0.0050 m",
-        "Shared tessellation chord tolerance passed to the geometry loader when reading vector "
-        "sources that may contain curved geometry definitions.",
-        [],
+        "Controls how finely curved geometries are approximated with straight points when loading "
+        "GeoPackage or FileGDB datasets.",
+        [
+            (
+                "When to Increase:",
+                "Increase to <code>0.0200 - 0.1000 m</code> to speed up loading on large regional "
+                "layers when sub-centimeter curve precision is not needed. "
+                "<span class='example'>Example: On a province-wide utility dataset with thousands of "
+                "curved features, raising this to 0.0500 m makes scanning noticeably faster.</span>",
+            ),
+            (
+                "When to Decrease:",
+                "Decrease to <code>0.0010 m</code> for survey-grade datasets where exact curve shape "
+                "must be preserved. <span class='example'>Example: For millimeter-level engineering "
+                "markers near curved road edges, lowering this to 0.0010 m keeps distances exact.</span>",
+            ),
+        ],
     ),
     "spinDuplicateTol": build_help_html(
         "Cluster Distance Tolerance (m)",
         "DoubleSpinBox (0.0000 to 1000.0000 m, 4 decimals) | Default: 0.0010 m",
-        "Maximum Euclidean distance (in meters) between two points for them to be grouped into "
-        "the same duplicate point cluster.",
+        "Maximum distance (in meters) between two points to be grouped as duplicate candidates.",
         [
             (
-                "When to Use Zero or Sub-Millimeter (0.0000 - 0.0010 m):",
-                "Catches exact stacked coordinates and floating-point digitizing duplicates from "
-                "double-clicks or repeated imports.",
+                "When to Increase:",
+                "Increase to <code>0.5000 - 2.0000 m</code> to catch near-duplicate GPS or field "
+                "survey points that were captured twice at slightly different coordinates. "
+                "<span class='example'>Example: Two handheld GPS readings of the same utility pole "
+                "land 0.8 m apart; raising this to 1.0000 m groups them into one cluster.</span>",
             ),
             (
-                "When to Increase (0.0500 - 1.0000 m):",
-                "Groups near-coincident GNSS field observations or repeated utility pole captures "
-                "within GPS jitter distance.",
+                "When to Decrease:",
+                "Decrease to <code>0.0000 - 0.0010 m</code> to catch only exact stacked points "
+                "without merging distinct nearby features. <span class='example'>Example: Dense "
+                "streetlamps spaced 0.5 m apart stay separate when tolerance is 0.0010 m.</span>",
             ),
         ],
         accent_color="#FF2400",
@@ -113,20 +129,22 @@ PARAMETER_HELP_DOCS: dict[str, str] = {
         "Attribute Matching Mode",
         "Dynamic ComboBox | Default: (All Non-ID Attributes)",
         "Controls whether nearby or coincident points must also match on attributes before being "
-        "treated as true duplicates.",
+        "flagged as duplicates.",
         [
             (
                 "Option-by-Option Breakdown:",
                 "<ul>"
                 "<li><b>(All Non-ID Attributes)</b> <i>(Default)</i>: "
-                "Points within tolerance are flagged as duplicates only when all non-ID thematic "
-                "fields match (excluding FID, OBJECTID, GlobalID, UUID, and Shape_* fields).</li>"
-                "<li><b>(Ignore Attributes - Strict Spatial BIG Mode)</b>: "
-                "Flags every spatially stacked or clustered point pair regardless of attribute "
-                "values, enforcing strict spatial disjointness (BIG RDTR Must Be Disjoint).</li>"
+                "Points within tolerance are flagged as duplicates only when all non-ID attributes "
+                "match (excluding FID, OBJECTID, GlobalID, UUID, and Shape_* fields). "
+                "<span class='example'>Example: Stacked shops on different floors of a mall keep "
+                "distinct names/floors and are not flagged.</span></li>"
+                "<li><b>(Ignore Attributes - Spatial Only)</b>: "
+                "Flags every stacked or clustered point pair within tolerance regardless of "
+                "attribute values, enforcing strict spatial separation.</li>"
                 "<li><b>Specific Field Name</b>: "
-                "Points within tolerance are grouped as duplicates only when the chosen attribute "
-                "column has identical values.</li>"
+                "Groups points as duplicates only when the chosen attribute column has identical "
+                "values.</li>"
                 "</ul>",
             ),
         ],
@@ -160,13 +178,21 @@ PARAMETER_HELP_DOCS: dict[str, str] = {
     "spinOffsetDist": build_help_html(
         "Radial Offset Distance (m)",
         "DoubleSpinBox (0.01 to 1000.00 m) | Default: 1.00 m",
-        "Circle radius (in meters) used to separate stacked points radially around their cluster "
-        "centroid. Active only when <b>Offset / Nudge Duplicates Radially</b> is selected.",
+        "Radius (in meters) used to space stacked points evenly around their original location. "
+        "Active only when <b>Offset / Nudge Duplicates Radially</b> is selected.",
         [
             (
-                "Example:",
-                "Use <code>0.50 - 2.00 m</code> to separate stacked address points or co-located "
-                "utility sensors for clear cartographic labeling without deleting records.",
+                "When to Increase:",
+                "Increase to <code>3.00 - 10.00 m</code> when labels overlap at medium or overview "
+                "map scales so every point icon stays readable. "
+                "<span class='example'>Example: Four stacked POIs on a 1:10,000 neighborhood map "
+                "need a 5.00 m offset so their icons do not cover each other.</span>",
+            ),
+            (
+                "When to Decrease:",
+                "Decrease to <code>0.20 - 0.50 m</code> when points must stay inside a tight "
+                "parcel or building footprint. <span class='example'>Example: Co-located water "
+                "meters at one storefront stay within the sidewalk when using 0.30 m.</span>",
             ),
         ],
         accent_color="#FF2400",
@@ -332,7 +358,7 @@ class PointTopologyDialog(QtWidgets.QDialog, FORM_CLASS):
             self.cmbAttrMatchField.clear()
             self.cmbAttrMatchField.addItem("(All Non-ID Attributes)", ("all_non_id", ""))
             self.cmbAttrMatchField.addItem(
-                "(Ignore Attributes - Strict Spatial BIG Mode)",
+                "(Ignore Attributes - Spatial Only)",
                 ("ignore_attributes", ""),
             )
             if isinstance(layer, QgsVectorLayer) and layer.isValid():
