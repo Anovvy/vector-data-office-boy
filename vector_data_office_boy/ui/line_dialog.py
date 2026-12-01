@@ -1,0 +1,1308 @@
+"""PyQGIS controller for the Line Topology auditing and cleaning dialog."""
+
+from __future__ import annotations
+
+import traceback
+from collections.abc import Callable
+from datetime import datetime
+from pathlib import Path
+from typing import Any
+
+from qgis.core import QgsProject, QgsVectorLayer, QgsWkbTypes
+from qgis.PyQt import QtCore, QtWidgets, uic
+from qgis.PyQt.QtCore import QEvent, Qt
+
+from vector_data_office_boy.processing_provider.core_bridge import (
+    ERROR_LINE_DANGLE,
+    ERROR_LINE_INTERSECT,
+    ERROR_LINE_MULTIPART,
+    ERROR_LINE_OVERLAP,
+    ERROR_LINE_PSEUDO_NODE,
+    ERROR_LINE_SELF_INTERSECT,
+    ERROR_LINE_SELF_OVERLAP,
+    ERROR_LINE_SHARP_CORNER,
+    ERROR_LINE_TOUCH_INTERIOR,
+    build_line_dangle_config,
+    build_line_intersect_config,
+    build_line_multipart_config,
+    build_line_overlap_config,
+    build_line_pseudo_node_config,
+    build_line_self_intersect_config,
+    build_line_self_overlap_config,
+    build_line_sharp_corner_config,
+    build_line_touch_interior_config,
+    ensure_core_available,
+    extract_aoi_wkb_from_layer,
+    extract_operation_summary,
+    fix_line_dangles,
+    fix_line_intersections,
+    fix_line_multiparts,
+    fix_line_overlaps,
+    fix_line_pseudo_nodes,
+    fix_line_self_intersections,
+    fix_line_self_overlaps,
+    fix_line_sharp_corners,
+    fix_line_touch_interior,
+    invoke_core_operation,
+    register_error_layer,
+    scan_line_dangles,
+    scan_line_intersections,
+    scan_line_multiparts,
+    scan_line_overlaps,
+    scan_line_pseudo_nodes,
+    scan_line_self_intersections,
+    scan_line_self_overlaps,
+    scan_line_sharp_corners,
+    scan_line_touch_interior,
+)
+from vector_data_office_boy.ui.common import (
+    build_help_html,
+    configure_split_dialog_layout,
+    get_validated_layer,
+    install_help_event_filters,
+    notify_memory_fallback,
+    populate_vector_layer_combo,
+    upsert_summary_row,
+)
+
+_UI_PATH = Path(__file__).resolve().parent / "line_dialog_base.ui"
+FORM_CLASS, _ = uic.loadUiType(str(_UI_PATH))
+
+PARAMETER_HELP_DOCS: dict[str, str] = {
+    "cmbInputLayer": build_help_html(
+        "Input Line Layer",
+        "Vector Layer Selector (LineString / MultiLineString) | Default: Active Line Layer",
+        "Selects the target line network layer in the current QGIS project for <b>Scan</b> or "
+        "in-place <b>Fix It</b> execution. Plugin diagnostic layers are excluded automatically.",
+        [
+            (
+                "Supported Sources:",
+                "<ul>"
+                "<li><b>Shapefiles, GeoPackage, GeoJSON, FileGDB:</b> Full scan and atomic overwrite "
+                "support, including true curved geometries (CircularString / CompoundCurve).</li>"
+                "<li><b>Geographic CRS Layers (e.g., EPSG:4326):</b> Metric tolerances (meters) are "
+                "evaluated internally in a local UTM projection and transformed back cleanly.</li>"
+                "</ul>",
+            ),
+        ],
+    ),
+    "btnRefreshLayers": build_help_html(
+        "Refresh Layer List",
+        "Action Button | Non-Closing",
+        "Synchronizes the input line layer, attribute field dropdowns, and AOI polygon layer list "
+        "with the active QGIS project.",
+        [],
+    ),
+    "chkRecalcAttrs": build_help_html(
+        "Recalculate Line Length Attribute Fields",
+        "Boolean Checkbox | Default: Checked (True)",
+        "Updates existing length columns (<code>Shape_Leng</code>, <code>Shape_Le_1</code>, "
+        "<code>PANJANG_M</code>, <code>LENGTH_M</code>) from repaired line geometries after Fix It.",
+        [],
+    ),
+    "chkSelectedOnly": build_help_html(
+        "Process Selected Features Only",
+        "Boolean Checkbox | Default: Unchecked (False)",
+        "Restricts Scan and Fix It operations to currently selected line features rather than the "
+        "entire layer.",
+        [],
+    ),
+    "spinCurveChordTol": build_help_html(
+        "Curve Chord Tolerance (m)",
+        "DoubleSpinBox (0.0001 to 5.0000 m) | Default: 0.0050 m",
+        "Maximum chord deviation (in meters) used when segmentizing curved line features such as "
+        "CircularString or CompoundCurve geometries.",
+        [],
+    ),
+    "chkMergeConnectedFirst": build_help_html(
+        "Merge Contiguous Segments Before Exploding",
+        "Boolean Checkbox | Default: Unchecked (False)",
+        "When enabled, attempts to weld connected segments inside a <code>MultiLineString</code> "
+        "feature with identical attributes using <code>linemerge</code> before exploding disjoint "
+        "parts into separate single-part features.",
+        [],
+        accent_color="#FF8C00",
+        badge_text="BIG 2.6",
+    ),
+    "btnScanLineMultipart": build_help_html(
+        "Scan - 1.1 Must Be Single Part",
+        "Diagnostic Action Button | Non-Closing",
+        "Flags every <code>MultiLineString</code> feature with more than one disconnected part "
+        "and generates a styled diagnostic line layer in <b>Orange (#FF8C00)</b>.",
+        [],
+        accent_color="#FF8C00",
+        badge_text="BIG 2.6",
+    ),
+    "btnFixLineMultipart": build_help_html(
+        "Fix It - 1.1 Must Be Single Part",
+        "In-Place Repair Action Button | Non-Closing",
+        "Explodes multi-part line features into single-part <code>LineString</code> records while "
+        "duplicating original attributes onto each emitted segment.",
+        [],
+        accent_color="#FF8C00",
+        badge_text="BIG 2.6",
+    ),
+    "spinSelfOverlapMinLen": build_help_html(
+        "Minimum Self-Overlap Length (m)",
+        "DoubleSpinBox (0.0000 to 1000.0000 m) | Default: 0.0100 m",
+        "Minimum shared 1D overlap length (in meters) required for a feature folding back onto "
+        "itself to be reported and deduplicated.",
+        [],
+        accent_color="#FF5500",
+        badge_text="BIG 2.4",
+    ),
+    "btnScanLineSelfOverlap": build_help_html(
+        "Scan - 1.2 Must Not Self-Overlap",
+        "Diagnostic Action Button | Non-Closing",
+        "Detects single-feature line segments that retrace or overlap themselves and outputs a "
+        "styled line error layer.",
+        [],
+        accent_color="#FF5500",
+        badge_text="BIG 2.4",
+    ),
+    "btnFixLineSelfOverlap": build_help_html(
+        "Fix It - 1.2 Must Not Self-Overlap",
+        "In-Place Repair Action Button | Non-Closing",
+        "Removes redundant doubled-back sub-segments while preserving non-overlapping geometry.",
+        [],
+        accent_color="#FF5500",
+        badge_text="BIG 2.4",
+    ),
+    "cmbSelfIntersectRule": build_help_html(
+        "Self-Intersection Fix Rule",
+        "ComboBox | Default: Split at Self-Intersection Point",
+        "Selects how interior self-intersections (figure-8 or crossing loops inside one feature) "
+        "are resolved during <b>Fix It</b>.",
+        [
+            (
+                "Strategies:",
+                "<ul>"
+                "<li><b>Split at Self-Intersection Point:</b> Nodes and splits the feature at "
+                "every crossing into clean simple segments.</li>"
+                "<li><b>Remove Small Self-Intersecting Loop:</b> Prunes closed accidental loops "
+                "shorter than <b>Max Loop Length to Remove</b> (splitting larger loops).</li>"
+                "</ul>",
+            ),
+        ],
+        accent_color="#E6007A",
+        badge_text="BIG 2.3",
+    ),
+    "spinMaxLoopLen": build_help_html(
+        "Max Loop Length to Remove (m)",
+        "DoubleSpinBox (0.00 to 10000.00 m) | Default: 5.00 m",
+        "Maximum perimeter length (in meters) for an accidental self-intersecting loop to be "
+        "pruned automatically when <b>Remove Small Self-Intersecting Loop</b> is active.",
+        [],
+        accent_color="#E6007A",
+        badge_text="BIG 2.3",
+    ),
+    "btnScanLineSelfIntersect": build_help_html(
+        "Scan - 1.3 Must Not Self-Intersect",
+        "Diagnostic Action Button | Non-Closing",
+        "Detects interior self-crossing points within individual line features and creates a "
+        "point error layer.",
+        [],
+        accent_color="#E6007A",
+        badge_text="BIG 2.3",
+    ),
+    "btnFixLineSelfIntersect": build_help_html(
+        "Fix It - 1.3 Must Not Self-Intersect",
+        "In-Place Repair Action Button | Non-Closing",
+        "Repairs self-intersecting lines using the selected split or small-loop removal strategy.",
+        [],
+        accent_color="#E6007A",
+        badge_text="BIG 2.3",
+    ),
+    "spinMinCornerAngle": build_help_html(
+        "Minimum Corner Angle (deg)",
+        "DoubleSpinBox (1.0 to 179.0 deg) | Default: 30.0 deg",
+        "Interior angle threshold (in degrees) below which consecutive line segments are flagged as "
+        "unusually sharp road corners or digitizing kickbacks.",
+        [],
+        accent_color="#0077FF",
+        badge_text="OSM Quality",
+    ),
+    "spinMaxLegLen": build_help_html(
+        "Max Adjacent Leg Length (m)",
+        "DoubleSpinBox (0.00 to 10000.00 m) | Default: 0.00 m",
+        "Optional maximum leg length filter (in meters). Leave at <code>0.00 m</code> to inspect "
+        "all acute vertices regardless of leg length, or set a limit (e.g. <code>10.00 m</code>) "
+        "to target only short digitizing kickbacks.",
+        [],
+        accent_color="#0077FF",
+        badge_text="OSM Quality",
+    ),
+    "chkIgnoreJunctions": build_help_html(
+        "Ignore Sharp Angles at Network Junctions",
+        "Boolean Checkbox | Default: Checked (True)",
+        "Exempts vertices located at road network intersections (degree &gt;= 3) so legitimate "
+        "acute highway ramp merges or Y-junctions are preserved.",
+        [],
+        accent_color="#0077FF",
+        badge_text="OSM Quality",
+    ),
+    "cmbSharpCornerRule": build_help_html(
+        "Sharp Corner Fix Rule",
+        "ComboBox | Default: Round Corner with Bezier Fillet",
+        "Chooses how acute road corners are repaired during <b>Fix It</b>.",
+        [
+            (
+                "Strategies:",
+                "<ul>"
+                "<li><b>Round Corner with Bezier Fillet:</b> Replaces the sharp apex with a smooth "
+                "quadratic Bezier curve set back by <b>Fillet Distance</b>.</li>"
+                "<li><b>Prune Sharp Kickback Vertex:</b> Removes the errant spike vertex directly "
+                "when cleaning accidental overshoot zigzags.</li>"
+                "</ul>",
+            ),
+        ],
+        accent_color="#0077FF",
+        badge_text="OSM Quality",
+    ),
+    "spinFilletDist": build_help_html(
+        "Fillet Distance (m)",
+        "DoubleSpinBox (0.10 to 1000.00 m) | Default: 3.00 m",
+        "Setback distance (in meters) along each incoming and outgoing segment from the corner "
+        "apex when constructing a rounded Bezier fillet.",
+        [],
+        accent_color="#0077FF",
+        badge_text="OSM Quality",
+    ),
+    "spinSmoothSegments": build_help_html(
+        "Bezier Smoothing Segments",
+        "SpinBox (1 to 32) | Default: 5",
+        "Number of curve interpolation segments generated per rounded corner.",
+        [],
+        accent_color="#0077FF",
+        badge_text="OSM Quality",
+    ),
+    "btnScanLineSharpCorner": build_help_html(
+        "Scan - 1.4 Sharp Road Cornering",
+        "Diagnostic Action Button | Non-Closing",
+        "Detects acute interior vertices below <b>Minimum Corner Angle</b> and outputs a point "
+        "error layer styled in <b>Blue (#0077FF)</b>.",
+        [],
+        accent_color="#0077FF",
+        badge_text="OSM Quality",
+    ),
+    "btnFixLineSharpCorner": build_help_html(
+        "Fix It - 1.4 Sharp Road Cornering",
+        "In-Place Repair Action Button | Non-Closing",
+        "Smooths sharp corners with Bezier fillets or prunes spike vertices in place.",
+        [],
+        accent_color="#0077FF",
+        badge_text="OSM Quality",
+    ),
+    "spinLineOverlapMinLen": build_help_html(
+        "Minimum Line Overlap Length (m)",
+        "DoubleSpinBox (0.0000 to 1000.0000 m) | Default: 0.0100 m",
+        "Minimum shared 1D collinear overlap length (in meters) between two features to be "
+        "flagged as an inter-line overlap.",
+        [],
+        accent_color="#FF2400",
+        badge_text="BIG 2.1",
+    ),
+    "cmbOverlapElevField": build_help_html(
+        "Elevation / Grade Mode (Line Overlap)",
+        "Dynamic ComboBox | Default: (None - 2D Planar Mode)",
+        "Enables grade-separated bridge/tunnel exemptions when checking pairwise line overlaps.",
+        [
+            (
+                "Modes:",
+                "<ul>"
+                "<li><b>(None - 2D Planar Mode):</b> Treats all overlapping lines as conflicts.</li>"
+                "<li><b>(Use 3D Geometry Z-Coordinate):</b> Ignores overlaps whose Z difference "
+                "exceeds <b>Elevation / Z Tolerance</b>.</li>"
+                "<li><b>Attribute Field:</b> Compares numeric elevation/level fields using Z "
+                "tolerance, or requires exact string match (e.g., <code>LAYER</code> / "
+                "<code>Z_ORDER</code>).</li>"
+                "</ul>",
+            ),
+        ],
+        accent_color="#FF2400",
+        badge_text="BIG 2.1",
+    ),
+    "spinOverlapZTol": build_help_html(
+        "Elevation / Z Tolerance (m)",
+        "DoubleSpinBox (0.00 to 1000.00 m) | Default: 2.00 m",
+        "Minimum vertical separation (in meters) required to treat stacked lines as separate "
+        "grade-level structures rather than overlaps.",
+        [],
+        accent_color="#FF2400",
+        badge_text="BIG 2.1",
+    ),
+    "cmbLineOverlapRule": build_help_html(
+        "Line Overlap Resolution Rule",
+        "ComboBox (3 Strategies) | Default: Keep Lower FID",
+        "Determines which feature keeps the contested shared segment while the other feature has "
+        "the overlapping portion subtracted.",
+        [],
+        accent_color="#FF2400",
+        badge_text="BIG 2.1",
+    ),
+    "btnScanLineOverlap": build_help_html(
+        "Scan - 2.1 Must Not Overlap",
+        "Diagnostic Action Button | Non-Closing",
+        "Detects pairwise collinear overlaps across the line layer and outputs a styled line "
+        "error layer in <b>Red (#FF2400)</b>.",
+        [],
+        accent_color="#FF2400",
+        badge_text="BIG 2.1",
+    ),
+    "btnFixLineOverlap": build_help_html(
+        "Fix It - 2.1 Must Not Overlap",
+        "In-Place Repair Action Button | Non-Closing",
+        "Subtracts redundant overlapping line segments from lower-priority features according to "
+        "the selected resolution rule.",
+        [],
+        accent_color="#FF2400",
+        badge_text="BIG 2.1",
+    ),
+    "cmbIntersectElevField": build_help_html(
+        "Elevation / Grade Mode (Line Intersect)",
+        "Dynamic ComboBox | Default: (None - 2D Planar Mode)",
+        "Exempts true grade-separated crossings (such as overpasses/underpasses) from planar "
+        "intersection splitting when Z coordinates or elevation fields differ beyond tolerance.",
+        [],
+        accent_color="#D90429",
+        badge_text="BIG 2.2",
+    ),
+    "spinIntersectZTol": build_help_html(
+        "Elevation / Z Tolerance (m)",
+        "DoubleSpinBox (0.00 to 1000.00 m) | Default: 2.00 m",
+        "Vertical clearance threshold (in meters) for grade-separated intersection exemption.",
+        [],
+        accent_color="#D90429",
+        badge_text="BIG 2.2",
+    ),
+    "cmbLineIntersectRule": build_help_html(
+        "Intersection Resolution Rule",
+        "ComboBox | Default: Split Both Lines at Crossing",
+        "Selects how un-noded line crossings are resolved during <b>Fix It</b>.",
+        [
+            (
+                "Strategies:",
+                "<ul>"
+                "<li><b>Split Both Lines at Crossing:</b> Splits both crossing lines at the "
+                "intersection point to enforce planar graph topology.</li>"
+                "<li><b>Trim Short Tail:</b> Trims accidental short overshoot tails up to "
+                "<b>Max Tail Length to Trim</b> and splits remaining crossings.</li>"
+                "</ul>",
+            ),
+        ],
+        accent_color="#D90429",
+        badge_text="BIG 2.2",
+    ),
+    "spinMaxTrimLen": build_help_html(
+        "Max Tail Length to Trim (m)",
+        "DoubleSpinBox (0.00 to 10000.00 m) | Default: 3.00 m",
+        "Maximum crossing tail length (in meters) trimmed automatically when <b>Trim Short Tail</b> "
+        "is selected.",
+        [],
+        accent_color="#D90429",
+        badge_text="BIG 2.2",
+    ),
+    "btnScanLineIntersect": build_help_html(
+        "Scan - 2.2 Must Not Intersect",
+        "Diagnostic Action Button | Non-Closing",
+        "Detects un-noded interior crossings between different line features and creates a point "
+        "diagnostic layer.",
+        [],
+        accent_color="#D90429",
+        badge_text="BIG 2.2",
+    ),
+    "btnFixLineIntersect": build_help_html(
+        "Fix It - 2.2 Must Not Intersect",
+        "In-Place Repair Action Button | Non-Closing",
+        "Splits crossing lines into clean graph edges (or trims short overshoot tails) in place.",
+        [],
+        accent_color="#D90429",
+        badge_text="BIG 2.2",
+    ),
+    "spinTouchInteriorTol": build_help_html(
+        "Endpoint Snap Tolerance (m)",
+        "DoubleSpinBox (0.00000 to 10.00000 m) | Default: 0.00010 m",
+        "Distance tolerance (in meters) for detecting an endpoint touching the interior of "
+        "another line (un-split T-junction).",
+        [],
+        accent_color="#00B4D8",
+        badge_text="BIG 2.8",
+    ),
+    "btnScanLineTouchInterior": build_help_html(
+        "Scan - 2.3 Must Not Touch Interior",
+        "Diagnostic Action Button | Non-Closing",
+        "Flags endpoints that land on the middle of another line segment without a topological "
+        "node split.",
+        [],
+        accent_color="#00B4D8",
+        badge_text="BIG 2.8",
+    ),
+    "btnFixLineTouchInterior": build_help_html(
+        "Fix It - 2.3 Must Not Touch Interior",
+        "In-Place Repair Action Button | Non-Closing",
+        "Splits the target line at each T-junction touch point so both segments share a proper "
+        "topological node.",
+        [],
+        accent_color="#00B4D8",
+        badge_text="BIG 2.8",
+    ),
+    "cmbDangleMode": build_help_html(
+        "Dangle Detection Mode",
+        "ComboBox | Default: Near Target Undershoot / Short Overshoot Only",
+        "Controls whether Scan flags only repairable undershoots/overshoots or all disconnected "
+        "endpoints across the network.",
+        [
+            (
+                "Modes:",
+                "<ul>"
+                "<li><b>Near Target Undershoot / Short Overshoot Only:</b> Flags free endpoints "
+                "within snap distance of a target line and short overshoot tails.</li>"
+                "<li><b>Flag All Free Endpoints (Strict Closed Network):</b> Also flags isolated "
+                "cul-de-sac dead ends (except endpoints touching an active AOI boundary).</li>"
+                "</ul>",
+            ),
+        ],
+        accent_color="#9B30FF",
+        badge_text="BIG 2.7",
+    ),
+    "spinMaxDangleDist": build_help_html(
+        "Max Undershoot Snap Distance (m)",
+        "DoubleSpinBox (0.01 to 1000.00 m) | Default: 3.00 m",
+        "Maximum gap distance (in meters) between a dangling endpoint and a nearby target line "
+        "for undershoot detection and snapping.",
+        [],
+        accent_color="#9B30FF",
+        badge_text="BIG 2.7",
+    ),
+    "spinMaxOvershootLen": build_help_html(
+        "Max Overshoot Length (m)",
+        "DoubleSpinBox (0.00 to 1000.00 m) | Default: 3.00 m",
+        "Maximum free tail length (in meters) beyond a crossing intersection to classify and trim "
+        "as an overshoot.",
+        [],
+        accent_color="#9B30FF",
+        badge_text="BIG 2.7",
+    ),
+    "cmbAoiLayer": build_help_html(
+        "AOI Boundary (Exempt Perimeter)",
+        "Dynamic ComboBox | Default: (None)",
+        "Exempts network endpoints lying within <b>AOI Edge Tolerance</b> of a study-area "
+        "boundary so lines exiting the map sheet are not falsely flagged as dangles.",
+        [
+            (
+                "Options:",
+                "<ul>"
+                "<li><b>(None):</b> No perimeter exemption.</li>"
+                "<li><b>(Auto: Dataset Bounding Box):</b> Uses the bounding box of the line dataset.</li>"
+                "<li><b>Polygon Layer:</b> Unions all polygons from the selected QGIS layer as the "
+                "exempt AOI boundary.</li>"
+                "</ul>",
+            ),
+        ],
+        accent_color="#9B30FF",
+        badge_text="BIG 2.7",
+    ),
+    "spinAoiEdgeTol": build_help_html(
+        "AOI Edge Tolerance (m)",
+        "DoubleSpinBox (0.00 to 1000.00 m) | Default: 1.00 m",
+        "Buffer tolerance (in meters) along the active AOI boundary within which free endpoints "
+        "are treated as valid map-edge terminations.",
+        [],
+        accent_color="#9B30FF",
+        badge_text="BIG 2.7",
+    ),
+    "cmbUndershootRule": build_help_html(
+        "Undershoot Repair Rule",
+        "ComboBox | Default: Snap to Nearest Point on Target",
+        "Determines how short undershoots are extended to meet their target line.",
+        [
+            (
+                "Rules:",
+                "<ul>"
+                "<li><b>Snap to Nearest Point on Target:</b> Extends the endpoint to the closest "
+                "point on the target line.</li>"
+                "<li><b>Ray-Extend Straight Along End Segment:</b> Projects straight forward along "
+                "the final segment bearing until hitting the target line (falling back to nearest).</li>"
+                "</ul>",
+            ),
+        ],
+        accent_color="#9B30FF",
+        badge_text="BIG 2.7",
+    ),
+    "chkSplitTargetAtSnap": build_help_html(
+        "Split Target Line at Snap Junction",
+        "Boolean Checkbox | Default: Checked (True)",
+        "Splits the target line at the newly snapped intersection point so snapping an undershoot "
+        "does not create a new T-junction error.",
+        [],
+        accent_color="#9B30FF",
+        badge_text="BIG 2.7",
+    ),
+    "chkTrimOvershoots": build_help_html(
+        "Trim Detected Overshoots During Fix It",
+        "Boolean Checkbox | Default: Checked (True)",
+        "Removes short overshoot tails beyond intersections during dangle repair.",
+        [],
+        accent_color="#9B30FF",
+        badge_text="BIG 2.7",
+    ),
+    "btnScanLineDangle": build_help_html(
+        "Scan - 3.1 Must Not Have Dangles",
+        "Diagnostic Action Button | Non-Closing",
+        "Detects undershoots, overshoots, and optional free endpoints, outputting a styled point "
+        "error layer in <b>Purple (#9B30FF)</b>.",
+        [],
+        accent_color="#9B30FF",
+        badge_text="BIG 2.7",
+    ),
+    "btnFixLineDangle": build_help_html(
+        "Fix It - 3.1 Must Not Have Dangles",
+        "In-Place Repair Action Button | Non-Closing",
+        "Extends undershoots, optionally splits target lines at snap nodes, and trims overshoots "
+        "in place.",
+        [],
+        accent_color="#9B30FF",
+        badge_text="BIG 2.7",
+    ),
+    "cmbPseudoAttrField": build_help_html(
+        "Attribute Matching Mode (Pseudo-Nodes)",
+        "Dynamic ComboBox | Default: (All Non-ID Attributes)",
+        "Controls attribute comparison before merging two lines meeting at a degree-2 pseudo-node.",
+        [
+            (
+                "Modes:",
+                "<ul>"
+                "<li><b>(All Non-ID Attributes):</b> Merges degree-2 chains only when all non-ID "
+                "attributes match (preserves road name or class changes).</li>"
+                "<li><b>(Ignore Attributes - Merge All Degree-2):</b> Merges every degree-2 "
+                "pseudo-node regardless of attributes.</li>"
+                "<li><b>Specific Field Name:</b> Merges chains sharing identical values in the "
+                "selected column.</li>"
+                "</ul>",
+            ),
+        ],
+        accent_color="#FFD700",
+        badge_text="BIG 2.5",
+    ),
+    "spinPseudoSnapTol": build_help_html(
+        "Endpoint Snap Tolerance (m)",
+        "DoubleSpinBox (0.00000 to 10.00000 m) | Default: 0.00010 m",
+        "Snap radius (in meters) used to cluster coincident degree-2 endpoints when identifying "
+        "and welding pseudo-nodes.",
+        [],
+        accent_color="#FFD700",
+        badge_text="BIG 2.5",
+    ),
+    "btnScanLinePseudoNode": build_help_html(
+        "Scan - 4.1 Must Not Have Pseudo Nodes",
+        "Diagnostic Action Button | Non-Closing",
+        "Detects unnecessary degree-2 split vertices between compatible line segments and outputs "
+        "a point error layer in <b>Yellow (#FFD700)</b>.",
+        [],
+        accent_color="#FFD700",
+        badge_text="BIG 2.5",
+    ),
+    "btnFixLinePseudoNode": build_help_html(
+        "Fix It - 4.1 Must Not Have Pseudo Nodes",
+        "In-Place Repair Action Button | Non-Closing",
+        "Dissolves unnecessary degree-2 pseudo-nodes into continuous <code>LineString</code> "
+        "chains while preserving junctions (degree &gt;= 3) and attribute transitions.",
+        [],
+        accent_color="#FFD700",
+        badge_text="BIG 2.5",
+    ),
+}
+
+
+class LineTopologyDialog(QtWidgets.QDialog, FORM_CLASS):
+    """Non-modal dialog for Line Topology auditing and repair across 4 sub-tabs."""
+
+    def __init__(self, iface: Any = None, parent: QtWidgets.QWidget | None = None) -> None:
+        """Initialize Line Topology UI controls, sub-tabs, dynamic combos, and help."""
+        super().__init__(parent)
+        self.setupUi(self)
+        self.iface = iface
+        self._summary_rows: dict[tuple[str, str], int] = {}
+        self._help_widget_map: dict[QtCore.QObject, str] = {}
+        self._signals_connected = False
+
+        self.setWindowFlag(Qt.WindowType.Window, True)
+        self.setModal(False)
+        configure_split_dialog_layout(self.splitterParameters, self.tblSummary, self.progressBar)
+        self._install_help_filters()
+        self._connect_signals()
+        self.refresh_layers()
+        self._update_elevation_tolerances()
+        self._show_help_for("cmbInputLayer")
+
+    def _install_help_filters(self) -> None:
+        """Attach contextual help event filters to every interactive Line widget."""
+        interactive_widgets: list[tuple[str, QtWidgets.QWidget]] = [
+            ("cmbInputLayer", self.cmbInputLayer),
+            ("btnRefreshLayers", self.btnRefreshLayers),
+            ("chkRecalcAttrs", self.chkRecalcAttrs),
+            ("chkSelectedOnly", self.chkSelectedOnly),
+            ("spinCurveChordTol", self.spinCurveChordTol),
+            ("chkMergeConnectedFirst", self.chkMergeConnectedFirst),
+            ("btnScanLineMultipart", self.btnScanLineMultipart),
+            ("btnFixLineMultipart", self.btnFixLineMultipart),
+            ("spinSelfOverlapMinLen", self.spinSelfOverlapMinLen),
+            ("btnScanLineSelfOverlap", self.btnScanLineSelfOverlap),
+            ("btnFixLineSelfOverlap", self.btnFixLineSelfOverlap),
+            ("cmbSelfIntersectRule", self.cmbSelfIntersectRule),
+            ("spinMaxLoopLen", self.spinMaxLoopLen),
+            ("btnScanLineSelfIntersect", self.btnScanLineSelfIntersect),
+            ("btnFixLineSelfIntersect", self.btnFixLineSelfIntersect),
+            ("spinMinCornerAngle", self.spinMinCornerAngle),
+            ("spinMaxLegLen", self.spinMaxLegLen),
+            ("chkIgnoreJunctions", self.chkIgnoreJunctions),
+            ("cmbSharpCornerRule", self.cmbSharpCornerRule),
+            ("spinFilletDist", self.spinFilletDist),
+            ("spinSmoothSegments", self.spinSmoothSegments),
+            ("btnScanLineSharpCorner", self.btnScanLineSharpCorner),
+            ("btnFixLineSharpCorner", self.btnFixLineSharpCorner),
+            ("spinLineOverlapMinLen", self.spinLineOverlapMinLen),
+            ("cmbOverlapElevField", self.cmbOverlapElevField),
+            ("spinOverlapZTol", self.spinOverlapZTol),
+            ("cmbLineOverlapRule", self.cmbLineOverlapRule),
+            ("btnScanLineOverlap", self.btnScanLineOverlap),
+            ("btnFixLineOverlap", self.btnFixLineOverlap),
+            ("cmbIntersectElevField", self.cmbIntersectElevField),
+            ("spinIntersectZTol", self.spinIntersectZTol),
+            ("cmbLineIntersectRule", self.cmbLineIntersectRule),
+            ("spinMaxTrimLen", self.spinMaxTrimLen),
+            ("btnScanLineIntersect", self.btnScanLineIntersect),
+            ("btnFixLineIntersect", self.btnFixLineIntersect),
+            ("spinTouchInteriorTol", self.spinTouchInteriorTol),
+            ("btnScanLineTouchInterior", self.btnScanLineTouchInterior),
+            ("btnFixLineTouchInterior", self.btnFixLineTouchInterior),
+            ("cmbDangleMode", self.cmbDangleMode),
+            ("spinMaxDangleDist", self.spinMaxDangleDist),
+            ("spinMaxOvershootLen", self.spinMaxOvershootLen),
+            ("cmbAoiLayer", self.cmbAoiLayer),
+            ("spinAoiEdgeTol", self.spinAoiEdgeTol),
+            ("cmbUndershootRule", self.cmbUndershootRule),
+            ("chkSplitTargetAtSnap", self.chkSplitTargetAtSnap),
+            ("chkTrimOvershoots", self.chkTrimOvershoots),
+            ("btnScanLineDangle", self.btnScanLineDangle),
+            ("btnFixLineDangle", self.btnFixLineDangle),
+            ("cmbPseudoAttrField", self.cmbPseudoAttrField),
+            ("spinPseudoSnapTol", self.spinPseudoSnapTol),
+            ("btnScanLinePseudoNode", self.btnScanLinePseudoNode),
+            ("btnFixLinePseudoNode", self.btnFixLinePseudoNode),
+        ]
+        install_help_event_filters(
+            self,
+            self._help_widget_map,
+            interactive_widgets,
+            self._show_help_for,
+        )
+
+    def _connect_signals(self) -> None:
+        """Bind all Line Topology actions and project synchronization events."""
+        self.btnRefreshLayers.clicked.connect(self.refresh_layers)
+        self.btnClearLog.clicked.connect(self._clear_log)
+        self.btnClose.clicked.connect(self.close)
+        self.cmbInputLayer.currentIndexChanged.connect(self._refresh_field_combos)
+        self.cmbOverlapElevField.currentIndexChanged.connect(self._update_elevation_tolerances)
+        self.cmbIntersectElevField.currentIndexChanged.connect(self._update_elevation_tolerances)
+
+        self.btnScanLineMultipart.clicked.connect(self._on_scan_multipart)
+        self.btnFixLineMultipart.clicked.connect(self._on_fix_multipart)
+        self.btnScanLineSelfOverlap.clicked.connect(self._on_scan_self_overlap)
+        self.btnFixLineSelfOverlap.clicked.connect(self._on_fix_self_overlap)
+        self.btnScanLineSelfIntersect.clicked.connect(self._on_scan_self_intersect)
+        self.btnFixLineSelfIntersect.clicked.connect(self._on_fix_self_intersect)
+        self.btnScanLineSharpCorner.clicked.connect(self._on_scan_sharp_corner)
+        self.btnFixLineSharpCorner.clicked.connect(self._on_fix_sharp_corner)
+        self.btnScanLineOverlap.clicked.connect(self._on_scan_overlap)
+        self.btnFixLineOverlap.clicked.connect(self._on_fix_overlap)
+        self.btnScanLineIntersect.clicked.connect(self._on_scan_intersect)
+        self.btnFixLineIntersect.clicked.connect(self._on_fix_intersect)
+        self.btnScanLineTouchInterior.clicked.connect(self._on_scan_touch_interior)
+        self.btnFixLineTouchInterior.clicked.connect(self._on_fix_touch_interior)
+        self.btnScanLineDangle.clicked.connect(self._on_scan_dangle)
+        self.btnFixLineDangle.clicked.connect(self._on_fix_dangle)
+        self.btnScanLinePseudoNode.clicked.connect(self._on_scan_pseudo_node)
+        self.btnFixLinePseudoNode.clicked.connect(self._on_fix_pseudo_node)
+
+        project = QgsProject.instance()
+        if project is not None and not self._signals_connected:
+            project.layersAdded.connect(self._on_project_layers_changed)
+            project.layersRemoved.connect(self._on_project_layers_changed)
+            self._signals_connected = True
+
+    def cleanup(self) -> None:
+        """Disconnect QGIS project signals cleanly on plugin unload."""
+        project = QgsProject.instance()
+        if project is not None and self._signals_connected:
+            try:
+                project.layersAdded.disconnect(self._on_project_layers_changed)
+                project.layersRemoved.disconnect(self._on_project_layers_changed)
+            except (TypeError, RuntimeError):
+                pass
+            self._signals_connected = False
+
+    def eventFilter(self, watched: QtCore.QObject, event: QtCore.QEvent) -> bool:
+        """Display contextual HTML documentation when hovering or focusing controls."""
+        if event.type() in (
+            QEvent.Type.FocusIn,
+            QEvent.Type.Enter,
+            QEvent.Type.MouseButtonPress,
+        ):
+            key = self._help_widget_map.get(watched)
+            if key is not None:
+                self._show_help_for(key)
+        return super().eventFilter(watched, event)
+
+    def _show_help_for(self, key: str) -> None:
+        """Render the HTML help page for the requested control key."""
+        html_doc = PARAMETER_HELP_DOCS.get(key)
+        if html_doc is not None:
+            self.txtParameterHelp.setHtml(html_doc)
+
+    def _on_project_layers_changed(self, *_args: Any) -> None:
+        """Refresh line input layers, AOI polygon layers, and attribute fields."""
+        self.refresh_layers()
+
+    def _update_elevation_tolerances(self) -> None:
+        """Enable Z tolerance spinboxes whenever an elevation mode is active."""
+        ov_data = self.cmbOverlapElevField.currentData()
+        ov_mode = ov_data[0] if isinstance(ov_data, tuple) and ov_data else "none"
+        self.spinOverlapZTol.setEnabled(ov_mode != "none")
+
+        ix_data = self.cmbIntersectElevField.currentData()
+        ix_mode = ix_data[0] if isinstance(ix_data, tuple) and ix_data else "none"
+        self.spinIntersectZTol.setEnabled(ix_mode != "none")
+
+    def refresh_layers(self) -> None:
+        """Populate Line input layer combo, AOI Polygon layer combo, and field combos."""
+        populate_vector_layer_combo(
+            self.cmbInputLayer,
+            QgsWkbTypes.GeometryType.LineGeometry,
+            self.iface,
+        )
+        populate_vector_layer_combo(
+            self.cmbAoiLayer,
+            QgsWkbTypes.GeometryType.PolygonGeometry,
+            None,
+            leading_items=(
+                ("(None)", "__none__"),
+                ("(Auto: Dataset Bounding Box)", "__dataset_bbox__"),
+            ),
+        )
+        self._refresh_field_combos()
+
+    def _populate_elev_combo(
+        self,
+        combo: QtWidgets.QComboBox,
+        field_names: list[str],
+    ) -> None:
+        """Populate an elevation field combo preserving the prior selection."""
+        prev = combo.currentData()
+        combo.blockSignals(True)
+        try:
+            combo.clear()
+            combo.addItem("(None - 2D Planar Mode)", ("none", ""))
+            combo.addItem("(Use 3D Geometry Z-Coordinate)", ("z_coord", ""))
+            for fname in field_names:
+                combo.addItem(fname, ("field", fname))
+            if prev is not None:
+                idx = combo.findData(prev)
+                if idx >= 0:
+                    combo.setCurrentIndex(idx)
+        finally:
+            combo.blockSignals(False)
+
+    def _refresh_field_combos(self) -> None:
+        """Populate elevation and pseudo-node field combos from the active line layer."""
+        layer_id = self.cmbInputLayer.currentData()
+        project = QgsProject.instance()
+        layer = project.mapLayer(layer_id) if (project is not None and layer_id) else None
+        field_names = (
+            [str(f.name()) for f in layer.fields()]
+            if isinstance(layer, QgsVectorLayer) and layer.isValid()
+            else []
+        )
+
+        self._populate_elev_combo(self.cmbOverlapElevField, field_names)
+        self._populate_elev_combo(self.cmbIntersectElevField, field_names)
+
+        prev_pseudo = self.cmbPseudoAttrField.currentData()
+        self.cmbPseudoAttrField.blockSignals(True)
+        try:
+            self.cmbPseudoAttrField.clear()
+            self.cmbPseudoAttrField.addItem("(All Non-ID Attributes)", ("all_non_id", ""))
+            self.cmbPseudoAttrField.addItem(
+                "(Ignore Attributes - Merge All Degree-2)",
+                ("ignore_attributes", ""),
+            )
+            for fname in field_names:
+                self.cmbPseudoAttrField.addItem(fname, ("field", fname))
+            if prev_pseudo is not None:
+                idx = self.cmbPseudoAttrField.findData(prev_pseudo)
+                if idx >= 0:
+                    self.cmbPseudoAttrField.setCurrentIndex(idx)
+        finally:
+            self.cmbPseudoAttrField.blockSignals(False)
+
+        self._update_elevation_tolerances()
+
+    def _set_busy(self, busy: bool) -> None:
+        """Enable or disable all Line action buttons during active execution."""
+        buttons = (
+            self.btnRefreshLayers,
+            self.btnScanLineMultipart,
+            self.btnFixLineMultipart,
+            self.btnScanLineSelfOverlap,
+            self.btnFixLineSelfOverlap,
+            self.btnScanLineSelfIntersect,
+            self.btnFixLineSelfIntersect,
+            self.btnScanLineSharpCorner,
+            self.btnFixLineSharpCorner,
+            self.btnScanLineOverlap,
+            self.btnFixLineOverlap,
+            self.btnScanLineIntersect,
+            self.btnFixLineIntersect,
+            self.btnScanLineTouchInterior,
+            self.btnFixLineTouchInterior,
+            self.btnScanLineDangle,
+            self.btnFixLineDangle,
+            self.btnScanLinePseudoNode,
+            self.btnFixLinePseudoNode,
+        )
+        for btn in buttons:
+            btn.setEnabled(not busy)
+        self.progressBar.setValue(15 if busy else 100)
+        QtWidgets.QApplication.processEvents()
+
+    def _append_log(self, message: str) -> None:
+        """Append a timestamped log line to txtLog."""
+        stamp = datetime.now().strftime("%H:%M:%S")
+        self.txtLog.appendPlainText(f"[{stamp}] {message}")
+
+    def _clear_log(self) -> None:
+        """Clear summary table rows and console log text."""
+        self.tblSummary.setRowCount(0)
+        self._summary_rows.clear()
+        self.txtLog.clear()
+        self.progressBar.setValue(0)
+
+    @staticmethod
+    def _read_mode_and_field(combo: QtWidgets.QComboBox, default_mode: str) -> tuple[str, str]:
+        data = combo.currentData()
+        if isinstance(data, tuple) and len(data) == 2:
+            return str(data[0]), str(data[1])
+        return default_mode, ""
+
+    def _resolve_aoi_options(self) -> tuple[str, bytes, str]:
+        """Resolve AOI mode, unioned WKB bytes, and CRS WKT from cmbAoiLayer."""
+        aoi_data = self.cmbAoiLayer.currentData()
+        if not aoi_data or aoi_data == "__none__":
+            return "none", b"", ""
+        if aoi_data == "__dataset_bbox__":
+            return "dataset_bbox", b"", ""
+
+        project = QgsProject.instance()
+        aoi_layer = project.mapLayer(str(aoi_data)) if project is not None else None
+        if not isinstance(aoi_layer, QgsVectorLayer) or not aoi_layer.isValid():
+            return "none", b"", ""
+        wkb, crs_wkt = extract_aoi_wkb_from_layer(
+            aoi_layer,
+            curve_chord_tol_m=self.spinCurveChordTol.value(),
+        )
+        if not wkb:
+            return "none", b"", ""
+        return "layer", wkb, crs_wkt
+
+    def _build_multipart_cfg(self) -> Any:
+        return build_line_multipart_config(
+            merge_connected_first=self.chkMergeConnectedFirst.isChecked(),
+            selected_only=self.chkSelectedOnly.isChecked(),
+            curve_chord_tol_m=self.spinCurveChordTol.value(),
+            recalc_attrs=self.chkRecalcAttrs.isChecked(),
+        )
+
+    def _build_self_overlap_cfg(self) -> Any:
+        return build_line_self_overlap_config(
+            min_overlap_len_m=self.spinSelfOverlapMinLen.value(),
+            selected_only=self.chkSelectedOnly.isChecked(),
+            curve_chord_tol_m=self.spinCurveChordTol.value(),
+            recalc_attrs=self.chkRecalcAttrs.isChecked(),
+        )
+
+    def _build_self_intersect_cfg(self) -> Any:
+        return build_line_self_intersect_config(
+            rule_index=self.cmbSelfIntersectRule.currentIndex(),
+            max_loop_length_m=self.spinMaxLoopLen.value(),
+            selected_only=self.chkSelectedOnly.isChecked(),
+            curve_chord_tol_m=self.spinCurveChordTol.value(),
+            recalc_attrs=self.chkRecalcAttrs.isChecked(),
+        )
+
+    def _build_sharp_corner_cfg(self) -> Any:
+        return build_line_sharp_corner_config(
+            min_corner_angle_deg=self.spinMinCornerAngle.value(),
+            max_leg_length_m=self.spinMaxLegLen.value(),
+            ignore_junction_nodes=self.chkIgnoreJunctions.isChecked(),
+            rule_index=self.cmbSharpCornerRule.currentIndex(),
+            fillet_distance_m=self.spinFilletDist.value(),
+            smooth_segments=self.spinSmoothSegments.value(),
+            selected_only=self.chkSelectedOnly.isChecked(),
+            curve_chord_tol_m=self.spinCurveChordTol.value(),
+            recalc_attrs=self.chkRecalcAttrs.isChecked(),
+        )
+
+    def _build_overlap_cfg(self) -> Any:
+        elev_mode, elev_field = self._read_mode_and_field(self.cmbOverlapElevField, "none")
+        return build_line_overlap_config(
+            min_overlap_len_m=self.spinLineOverlapMinLen.value(),
+            elevation_mode=elev_mode,
+            elevation_field=elev_field,
+            z_tolerance_m=self.spinOverlapZTol.value(),
+            rule_index=self.cmbLineOverlapRule.currentIndex(),
+            selected_only=self.chkSelectedOnly.isChecked(),
+            curve_chord_tol_m=self.spinCurveChordTol.value(),
+            recalc_attrs=self.chkRecalcAttrs.isChecked(),
+        )
+
+    def _build_intersect_cfg(self) -> Any:
+        elev_mode, elev_field = self._read_mode_and_field(self.cmbIntersectElevField, "none")
+        return build_line_intersect_config(
+            elevation_mode=elev_mode,
+            elevation_field=elev_field,
+            z_tolerance_m=self.spinIntersectZTol.value(),
+            rule_index=self.cmbLineIntersectRule.currentIndex(),
+            max_trim_length_m=self.spinMaxTrimLen.value(),
+            selected_only=self.chkSelectedOnly.isChecked(),
+            curve_chord_tol_m=self.spinCurveChordTol.value(),
+            recalc_attrs=self.chkRecalcAttrs.isChecked(),
+        )
+
+    def _build_touch_interior_cfg(self) -> Any:
+        return build_line_touch_interior_config(
+            snap_tolerance_m=self.spinTouchInteriorTol.value(),
+            selected_only=self.chkSelectedOnly.isChecked(),
+            curve_chord_tol_m=self.spinCurveChordTol.value(),
+            recalc_attrs=self.chkRecalcAttrs.isChecked(),
+        )
+
+    def _build_dangle_cfg(self) -> Any:
+        aoi_mode, aoi_wkb, aoi_crs_wkt = self._resolve_aoi_options()
+        return build_line_dangle_config(
+            dangle_mode_index=self.cmbDangleMode.currentIndex(),
+            max_dangle_dist_m=self.spinMaxDangleDist.value(),
+            max_overshoot_len_m=self.spinMaxOvershootLen.value(),
+            aoi_mode=aoi_mode,
+            aoi_geometry_wkb=aoi_wkb,
+            aoi_crs_wkt=aoi_crs_wkt,
+            aoi_edge_tol_m=self.spinAoiEdgeTol.value(),
+            undershoot_rule_index=self.cmbUndershootRule.currentIndex(),
+            split_target_at_snap=self.chkSplitTargetAtSnap.isChecked(),
+            trim_overshoots=self.chkTrimOvershoots.isChecked(),
+            selected_only=self.chkSelectedOnly.isChecked(),
+            curve_chord_tol_m=self.spinCurveChordTol.value(),
+            recalc_attrs=self.chkRecalcAttrs.isChecked(),
+        )
+
+    def _build_pseudo_node_cfg(self) -> Any:
+        match_mode, match_field = self._read_mode_and_field(
+            self.cmbPseudoAttrField, "all_non_id"
+        )
+        return build_line_pseudo_node_config(
+            match_mode=match_mode,
+            match_field=match_field,
+            snap_tolerance_m=self.spinPseudoSnapTol.value(),
+            selected_only=self.chkSelectedOnly.isChecked(),
+            curve_chord_tol_m=self.spinCurveChordTol.value(),
+            recalc_attrs=self.chkRecalcAttrs.isChecked(),
+        )
+
+    def _execute_scan(
+        self,
+        section_label: str,
+        error_type: str,
+        scan_fn: Callable[..., Any],
+        config_factory: Callable[[], Any],
+    ) -> None:
+        """Run a diagnostic Line Scan operation without closing the dialog."""
+        layer = get_validated_layer(self, self.cmbInputLayer, "line", require_non_editable=False)
+        if layer is None:
+            return
+
+        self._set_busy(True)
+        try:
+            ensure_core_available()
+            config = config_factory()
+            self._append_log(
+                f"Starting Scan [{section_label}] ({error_type}) on '{layer.name()}'..."
+            )
+            scan_result = invoke_core_operation(
+                scan_fn,
+                layer,
+                config,
+                progress_callback=self.progressBar.setValue,
+            )
+            project = QgsProject.instance()
+            if project is not None:
+                register_error_layer(scan_result, project, self.iface)
+
+            summary = extract_operation_summary(
+                scan_result,
+                section=section_label,
+                action="Scan",
+            )
+            upsert_summary_row(
+                self.tblSummary,
+                self._summary_rows,
+                summary.section,
+                summary.action,
+                summary.count,
+                summary.total_length_m,
+                summary.status,
+            )
+            self._append_log(
+                f"Scan [{section_label}] finished: {summary.count} error(s), "
+                f"total length {summary.total_length_m:.4f} m - {summary.status}"
+            )
+            for msg in summary.messages:
+                self._append_log(f"  {msg}")
+
+            if self.iface is not None and self.iface.mapCanvas() is not None:
+                self.iface.mapCanvas().refreshAllLayers()
+        except Exception as exc:
+            self.progressBar.setValue(0)
+            upsert_summary_row(
+                self.tblSummary,
+                self._summary_rows,
+                section_label,
+                "Scan",
+                "-",
+                "-",
+                f"Error: {exc}",
+            )
+            self._append_log(f"Scan [{section_label}] failed: {exc}")
+            self._append_log(traceback.format_exc().rstrip())
+            QtWidgets.QMessageBox.warning(self, f"Scan Failed - {section_label}", str(exc))
+        finally:
+            self._set_busy(False)
+
+    def _execute_fix(
+        self,
+        section_label: str,
+        error_type: str,
+        fix_fn: Callable[..., Any],
+        config_factory: Callable[[], Any],
+    ) -> None:
+        """Run an in-place Line Fix It operation without closing the dialog."""
+        layer = get_validated_layer(self, self.cmbInputLayer, "line", require_non_editable=True)
+        if layer is None:
+            return
+
+        recalc_attrs = self.chkRecalcAttrs.isChecked()
+        self._set_busy(True)
+        try:
+            ensure_core_available()
+            config = config_factory()
+            self._append_log(
+                f"Starting Fix It [{section_label}] ({error_type}) on '{layer.name()}' "
+                f"(recalc_attrs={recalc_attrs})..."
+            )
+            fix_result = invoke_core_operation(
+                fix_fn,
+                layer,
+                config,
+                recalc_attrs=recalc_attrs,
+                progress_callback=self.progressBar.setValue,
+            )
+            summary = extract_operation_summary(
+                fix_result,
+                section=section_label,
+                action="Fix It",
+            )
+
+            layer.reload()
+            layer.triggerRepaint()
+            if self.iface is not None and self.iface.mapCanvas() is not None:
+                self.iface.mapCanvas().refreshAllLayers()
+            self.refresh_layers()
+
+            upsert_summary_row(
+                self.tblSummary,
+                self._summary_rows,
+                summary.section,
+                summary.action,
+                summary.count,
+                0.0,
+                summary.status,
+            )
+            self._append_log(
+                f"Fix It [{section_label}] finished: {summary.count} item(s) - {summary.status}"
+            )
+            for msg in summary.messages:
+                self._append_log(f"  {msg}")
+
+            notify_memory_fallback(self, layer.name(), summary, self._append_log)
+        except Exception as exc:
+            self.progressBar.setValue(0)
+            upsert_summary_row(
+                self.tblSummary,
+                self._summary_rows,
+                section_label,
+                "Fix It",
+                "-",
+                "-",
+                f"Error: {exc}",
+            )
+            self._append_log(f"Fix It [{section_label}] failed: {exc}")
+            self._append_log(traceback.format_exc().rstrip())
+            QtWidgets.QMessageBox.warning(self, f"Fix Failed - {section_label}", str(exc))
+        finally:
+            self._set_busy(False)
+
+    def _on_scan_multipart(self) -> None:
+        self._execute_scan(
+            "1.1 Must Be Single Part",
+            ERROR_LINE_MULTIPART,
+            scan_line_multiparts,
+            self._build_multipart_cfg,
+        )
+
+    def _on_fix_multipart(self) -> None:
+        self._execute_fix(
+            "1.1 Must Be Single Part",
+            ERROR_LINE_MULTIPART,
+            fix_line_multiparts,
+            self._build_multipart_cfg,
+        )
+
+    def _on_scan_self_overlap(self) -> None:
+        self._execute_scan(
+            "1.2 Must Not Self-Overlap",
+            ERROR_LINE_SELF_OVERLAP,
+            scan_line_self_overlaps,
+            self._build_self_overlap_cfg,
+        )
+
+    def _on_fix_self_overlap(self) -> None:
+        self._execute_fix(
+            "1.2 Must Not Self-Overlap",
+            ERROR_LINE_SELF_OVERLAP,
+            fix_line_self_overlaps,
+            self._build_self_overlap_cfg,
+        )
+
+    def _on_scan_self_intersect(self) -> None:
+        self._execute_scan(
+            "1.3 Must Not Self-Intersect",
+            ERROR_LINE_SELF_INTERSECT,
+            scan_line_self_intersections,
+            self._build_self_intersect_cfg,
+        )
+
+    def _on_fix_self_intersect(self) -> None:
+        self._execute_fix(
+            "1.3 Must Not Self-Intersect",
+            ERROR_LINE_SELF_INTERSECT,
+            fix_line_self_intersections,
+            self._build_self_intersect_cfg,
+        )
+
+    def _on_scan_sharp_corner(self) -> None:
+        self._execute_scan(
+            "1.4 Sharp Road Cornering",
+            ERROR_LINE_SHARP_CORNER,
+            scan_line_sharp_corners,
+            self._build_sharp_corner_cfg,
+        )
+
+    def _on_fix_sharp_corner(self) -> None:
+        self._execute_fix(
+            "1.4 Sharp Road Cornering",
+            ERROR_LINE_SHARP_CORNER,
+            fix_line_sharp_corners,
+            self._build_sharp_corner_cfg,
+        )
+
+    def _on_scan_overlap(self) -> None:
+        self._execute_scan(
+            "2.1 Must Not Overlap",
+            ERROR_LINE_OVERLAP,
+            scan_line_overlaps,
+            self._build_overlap_cfg,
+        )
+
+    def _on_fix_overlap(self) -> None:
+        self._execute_fix(
+            "2.1 Must Not Overlap",
+            ERROR_LINE_OVERLAP,
+            fix_line_overlaps,
+            self._build_overlap_cfg,
+        )
+
+    def _on_scan_intersect(self) -> None:
+        self._execute_scan(
+            "2.2 Must Not Intersect",
+            ERROR_LINE_INTERSECT,
+            scan_line_intersections,
+            self._build_intersect_cfg,
+        )
+
+    def _on_fix_intersect(self) -> None:
+        self._execute_fix(
+            "2.2 Must Not Intersect",
+            ERROR_LINE_INTERSECT,
+            fix_line_intersections,
+            self._build_intersect_cfg,
+        )
+
+    def _on_scan_touch_interior(self) -> None:
+        self._execute_scan(
+            "2.3 Must Not Touch Interior",
+            ERROR_LINE_TOUCH_INTERIOR,
+            scan_line_touch_interior,
+            self._build_touch_interior_cfg,
+        )
+
+    def _on_fix_touch_interior(self) -> None:
+        self._execute_fix(
+            "2.3 Must Not Touch Interior",
+            ERROR_LINE_TOUCH_INTERIOR,
+            fix_line_touch_interior,
+            self._build_touch_interior_cfg,
+        )
+
+    def _on_scan_dangle(self) -> None:
+        self._execute_scan(
+            "3.1 Must Not Have Dangles",
+            ERROR_LINE_DANGLE,
+            scan_line_dangles,
+            self._build_dangle_cfg,
+        )
+
+    def _on_fix_dangle(self) -> None:
+        self._execute_fix(
+            "3.1 Must Not Have Dangles",
+            ERROR_LINE_DANGLE,
+            fix_line_dangles,
+            self._build_dangle_cfg,
+        )
+
+    def _on_scan_pseudo_node(self) -> None:
+        self._execute_scan(
+            "4.1 Must Not Have Pseudo Nodes",
+            ERROR_LINE_PSEUDO_NODE,
+            scan_line_pseudo_nodes,
+            self._build_pseudo_node_cfg,
+        )
+
+    def _on_fix_pseudo_node(self) -> None:
+        self._execute_fix(
+            "4.1 Must Not Have Pseudo Nodes",
+            ERROR_LINE_PSEUDO_NODE,
+            fix_line_pseudo_nodes,
+            self._build_pseudo_node_cfg,
+        )
+
+
+__all__ = ["LineTopologyDialog", "PARAMETER_HELP_DOCS"]

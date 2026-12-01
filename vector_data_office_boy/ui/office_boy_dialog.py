@@ -14,6 +14,7 @@ from qgis.PyQt import QtCore, QtWidgets, uic
 from qgis.PyQt.QtCore import QEvent, Qt
 
 from vector_data_office_boy.processing_provider.core_bridge import (
+    ALL_ERROR_LAYER_NAMES,
     build_gap_config,
     build_overlap_config,
     build_self_intersection_config,
@@ -87,8 +88,9 @@ _UI_PATH = Path(__file__).resolve().parent / "office_boy_dialog_base.ui"
 FORM_CLASS, _ = uic.loadUiType(str(_UI_PATH))
 
 _ERROR_SCHEMA_FIELDS = frozenset(
-    {"error_id", "error_type", "severity", "oid_ref", "pp_index"}
+    {"error_id", "error_type", "severity", "oid_ref"}
 )
+_ERROR_LAYER_NAME_SET = frozenset(ALL_ERROR_LAYER_NAMES.values())
 
 _HELP_CSS = """
 <style>
@@ -240,6 +242,43 @@ PARAMETER_HELP_DOCS: dict[str, str] = {
                 "Repairs only feature geometries and preserves every existing attribute value exactly "
                 "as stored. <span class='example'>Example: Keep this unchecked when tabular area "
                 "columns hold legally certified deed or decree values that must not change.</span>",
+            ),
+        ],
+    ),
+    "chkSelectedOnly": _build_help_html(
+        "Process Selected Features Only",
+        "Boolean Checkbox | Default: Unchecked (False)",
+        "Restricts Scan and Fix It operations to features currently selected on the active input "
+        "layer instead of processing the entire dataset.",
+        [
+            (
+                "When Checked:",
+                "Only selected features are inspected or modified, leaving unselected features "
+                "untouched. <span class='example'>Example: Select a single district block to test "
+                "topology repair parameters before running across all features.</span>",
+            ),
+            (
+                "When Unchecked:",
+                "Processes every feature in the selected input layer.",
+            ),
+        ],
+    ),
+    "spinCurveChordTol": _build_help_html(
+        "Curve Chord Tolerance (m)",
+        "DoubleSpinBox (0.0001 to 5.0000 m, 4 decimals) | Default: 0.0050 m",
+        "Maximum chord deviation (in meters) used when tessellating true curved geometries "
+        "(such as CircularString, CurvePolygon, or MultiSurface in GeoPackage/FileGDB sources) "
+        "during topological analysis.",
+        [
+            (
+                "When to Decrease:",
+                "Decrease to <code>0.0010 m</code> for high-precision engineering or cadastral "
+                "arcs where curved boundaries must follow surveyed radii closely.",
+            ),
+            (
+                "When to Increase:",
+                "Increase to <code>0.0200 - 0.1000 m</code> to reduce vertex density and speed up "
+                "processing on large regional datasets with many long curved arcs.",
             ),
         ],
     ),
@@ -659,6 +698,8 @@ class OfficeBoyDialog(QtWidgets.QDialog, FORM_CLASS):
             ("cmbInputLayer", self.cmbInputLayer),
             ("btnRefreshLayers", self.btnRefreshLayers),
             ("chkRecalcAttrs", self.chkRecalcAttrs),
+            ("chkSelectedOnly", self.chkSelectedOnly),
+            ("spinCurveChordTol", self.spinCurveChordTol),
             ("chkPruneSpikes", self.chkPruneSpikes),
             ("spinSpikeAngle", self.spinSpikeAngle),
             ("btnScanSelfIntersect", self.btnScanSelfIntersect),
@@ -760,6 +801,8 @@ class OfficeBoyDialog(QtWidgets.QDialog, FORM_CLASS):
         if layer.customProperty("vector_data_office_boy/error_type"):
             return True
         if layer.customProperty("vdob_error_type"):
+            return True
+        if layer.name() in _ERROR_LAYER_NAME_SET:
             return True
         if layer.providerType() == "memory":
             field_names = {field.name().lower() for field in layer.fields()}
@@ -1011,6 +1054,27 @@ class OfficeBoyDialog(QtWidgets.QDialog, FORM_CLASS):
             )
             for msg in summary.messages:
                 self._append_log(f"  {msg}")
+
+            if summary.wrote_to_memory_layer:
+                fb_name = summary.fallback_layer_name or f"{layer.name()}_Cleaned"
+                project = QgsProject.instance()
+                if (
+                    project is not None
+                    and summary.layer is not None
+                    and not project.mapLayersByName(fb_name)
+                ):
+                    project.addMapLayer(summary.layer)
+                self._append_log(
+                    f"Source '{layer.name()}' is read-only or locked; cleaned output was written "
+                    f"to temporary memory layer '{fb_name}'."
+                )
+                QtWidgets.QMessageBox.information(
+                    self,
+                    "Read-Only Source Fallback",
+                    f"Source layer '{layer.name()}' is read-only or locked.\n\n"
+                    f"Cleaned features were written to a new temporary memory layer named "
+                    f"'{fb_name}' in the QGIS Layers panel.",
+                )
         except Exception as exc:
             self.progressBar.setValue(0)
             self._upsert_summary_row(section_label, "Fix It", "-", "-", f"Error: {exc}")
@@ -1030,6 +1094,8 @@ class OfficeBoyDialog(QtWidgets.QDialog, FORM_CLASS):
             prune_spikes=self.chkPruneSpikes.isChecked(),
             spike_angle=self.spinSpikeAngle.value(),
             recalc_attrs=self.chkRecalcAttrs.isChecked(),
+            selected_only=self.chkSelectedOnly.isChecked(),
+            curve_chord_tol_m=self.spinCurveChordTol.value(),
         )
 
     def _build_overlap_cfg(self) -> Any:
@@ -1039,6 +1105,8 @@ class OfficeBoyDialog(QtWidgets.QDialog, FORM_CLASS):
             min_overlap_area=self.spinMinOverlapArea.value(),
             include_micro_overlap=self.chkIncludeMicroOverlap.isChecked(),
             recalc_attrs=self.chkRecalcAttrs.isChecked(),
+            selected_only=self.chkSelectedOnly.isChecked(),
+            curve_chord_tol_m=self.spinCurveChordTol.value(),
         )
 
     def _build_gap_cfg(self) -> Any:
@@ -1046,6 +1114,8 @@ class OfficeBoyDialog(QtWidgets.QDialog, FORM_CLASS):
         return build_gap_config(
             rule_index=self.cmbGapRule.currentIndex(),
             recalc_attrs=self.chkRecalcAttrs.isChecked(),
+            selected_only=self.chkSelectedOnly.isChecked(),
+            curve_chord_tol_m=self.spinCurveChordTol.value(),
         )
 
     def _build_sliver_cfg(self) -> Any:
@@ -1057,6 +1127,8 @@ class OfficeBoyDialog(QtWidgets.QDialog, FORM_CLASS):
             part_min_area=self.spinPartMinArea.value(),
             rule_index=self.cmbSliverRule.currentIndex(),
             recalc_attrs=self.chkRecalcAttrs.isChecked(),
+            selected_only=self.chkSelectedOnly.isChecked(),
+            curve_chord_tol_m=self.spinCurveChordTol.value(),
         )
 
     def _on_scan_self_intersection(self) -> None:

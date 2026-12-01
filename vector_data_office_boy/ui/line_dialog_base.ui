@@ -1,0 +1,1701 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<ui version="4.0">
+ <class>LineDialogBase</class>
+ <widget class="QDialog" name="LineDialogBase">
+  <property name="geometry">
+   <rect>
+    <x>0</x>
+    <y>0</y>
+    <width>1080</width>
+    <height>780</height>
+   </rect>
+  </property>
+  <property name="minimumSize">
+   <size>
+    <width>880</width>
+    <height>620</height>
+   </size>
+  </property>
+  <property name="windowTitle">
+   <string>Vector Data Office Boy - Line Topology</string>
+  </property>
+  <layout class="QVBoxLayout" name="verticalLayoutMain">
+   <property name="spacing">
+    <number>8</number>
+   </property>
+   <property name="leftMargin">
+    <number>10</number>
+   </property>
+   <property name="topMargin">
+    <number>10</number>
+   </property>
+   <property name="rightMargin">
+    <number>10</number>
+   </property>
+   <property name="bottomMargin">
+    <number>10</number>
+   </property>
+   <item>
+    <widget class="QTabWidget" name="tabMain">
+     <property name="currentIndex">
+      <number>0</number>
+     </property>
+     <widget class="QWidget" name="tabParameters">
+      <attribute name="title">
+       <string>Parameters</string>
+      </attribute>
+      <layout class="QHBoxLayout" name="horizontalLayoutTabParameters">
+       <property name="leftMargin">
+        <number>6</number>
+       </property>
+       <property name="topMargin">
+        <number>6</number>
+       </property>
+       <property name="rightMargin">
+        <number>6</number>
+       </property>
+       <property name="bottomMargin">
+        <number>6</number>
+       </property>
+       <item>
+        <widget class="QSplitter" name="splitterParameters">
+         <property name="orientation">
+          <enum>Qt::Horizontal</enum>
+         </property>
+         <property name="childrenCollapsible">
+          <bool>false</bool>
+         </property>
+         <widget class="QWidget" name="widgetLeftParams">
+          <property name="minimumSize">
+           <size>
+            <width>480</width>
+            <height>0</height>
+           </size>
+          </property>
+          <layout class="QVBoxLayout" name="verticalLayoutLeftParams">
+           <property name="spacing">
+            <number>8</number>
+           </property>
+           <property name="leftMargin">
+            <number>0</number>
+           </property>
+           <property name="topMargin">
+            <number>0</number>
+           </property>
+           <property name="rightMargin">
+            <number>4</number>
+           </property>
+           <property name="bottomMargin">
+            <number>0</number>
+           </property>
+           <item>
+            <widget class="QGroupBox" name="grpGeneral">
+             <property name="title">
+              <string>General Parameters</string>
+             </property>
+             <layout class="QFormLayout" name="formLayoutGeneral">
+              <property name="fieldGrowthPolicy">
+               <enum>QFormLayout::ExpandingFieldsGrow</enum>
+              </property>
+              <item row="0" column="0">
+               <widget class="QLabel" name="lblInputLayer">
+                <property name="text">
+                 <string>Input Line Layer:</string>
+                </property>
+               </widget>
+              </item>
+              <item row="0" column="1">
+               <layout class="QHBoxLayout" name="hboxInputLayer">
+                <property name="spacing">
+                 <number>6</number>
+                </property>
+                <item>
+                 <widget class="QComboBox" name="cmbInputLayer">
+                  <property name="sizePolicy">
+                   <sizepolicy hsizetype="Expanding" vsizetype="Fixed">
+                    <horstretch>1</horstretch>
+                    <verstretch>0</verstretch>
+                   </sizepolicy>
+                  </property>
+                 </widget>
+                </item>
+                <item>
+                 <widget class="QPushButton" name="btnRefreshLayers">
+                  <property name="text">
+                   <string>Refresh</string>
+                  </property>
+                  <property name="autoDefault">
+                   <bool>false</bool>
+                  </property>
+                  <property name="default">
+                   <bool>false</bool>
+                  </property>
+                 </widget>
+                </item>
+               </layout>
+              </item>
+              <item row="1" column="0" colspan="2">
+               <widget class="QCheckBox" name="chkRecalcAttrs">
+                <property name="text">
+                 <string>Recalculate line length attribute fields after fix</string>
+                </property>
+                <property name="checked">
+                 <bool>true</bool>
+                </property>
+               </widget>
+              </item>
+              <item row="2" column="0" colspan="2">
+               <widget class="QCheckBox" name="chkSelectedOnly">
+                <property name="text">
+                 <string>Process selected features only</string>
+                </property>
+                <property name="checked">
+                 <bool>false</bool>
+                </property>
+               </widget>
+              </item>
+              <item row="3" column="0">
+               <widget class="QLabel" name="lblCurveChordTol">
+                <property name="text">
+                 <string>Curve Chord Tolerance (m):</string>
+                </property>
+               </widget>
+              </item>
+              <item row="3" column="1">
+               <widget class="QDoubleSpinBox" name="spinCurveChordTol">
+                <property name="suffix">
+                 <string> m</string>
+                </property>
+                <property name="decimals">
+                 <number>4</number>
+                </property>
+                <property name="minimum">
+                 <double>0.000100000000000</double>
+                </property>
+                <property name="maximum">
+                 <double>5.000000000000000</double>
+                </property>
+                <property name="singleStep">
+                 <double>0.001000000000000</double>
+                </property>
+                <property name="value">
+                 <double>0.005000000000000</double>
+                </property>
+               </widget>
+              </item>
+             </layout>
+            </widget>
+           </item>
+           <item>
+            <widget class="QTabWidget" name="tabLineSubTabs">
+             <property name="currentIndex">
+              <number>0</number>
+             </property>
+             <widget class="QWidget" name="tabGeomShape">
+              <attribute name="title">
+               <string>1. Geometry &amp; Shape</string>
+              </attribute>
+              <layout class="QVBoxLayout" name="vboxTabGeomShape">
+               <property name="leftMargin">
+                <number>4</number>
+               </property>
+               <property name="topMargin">
+                <number>4</number>
+               </property>
+               <property name="rightMargin">
+                <number>4</number>
+               </property>
+               <property name="bottomMargin">
+                <number>4</number>
+               </property>
+               <item>
+                <widget class="QScrollArea" name="scrollGeomShape">
+                 <property name="frameShape">
+                  <enum>QFrame::NoFrame</enum>
+                 </property>
+                 <property name="widgetResizable">
+                  <bool>true</bool>
+                 </property>
+                 <widget class="QWidget" name="scrollGeomShapeContents">
+                  <property name="geometry">
+                   <rect>
+                    <x>0</x>
+                    <y>0</y>
+                    <width>500</width>
+                    <height>560</height>
+                   </rect>
+                  </property>
+                  <layout class="QVBoxLayout" name="vboxScrollGeomShape">
+                   <property name="spacing">
+                    <number>10</number>
+                   </property>
+                   <item>
+                    <widget class="QGroupBox" name="grpLineMultipart">
+                     <property name="title">
+                      <string>1.1 Must Be Single Part (BIG 2.6)</string>
+                     </property>
+                     <layout class="QVBoxLayout" name="vboxLineMultipart">
+                      <property name="spacing">
+                       <number>8</number>
+                      </property>
+                      <item>
+                       <widget class="QCheckBox" name="chkMergeConnectedFirst">
+                        <property name="text">
+                         <string>Merge contiguous segments with identical attributes before exploding</string>
+                        </property>
+                        <property name="checked">
+                         <bool>false</bool>
+                        </property>
+                       </widget>
+                      </item>
+                      <item>
+                       <layout class="QHBoxLayout" name="hboxLineMultipartActions">
+                        <property name="spacing">
+                         <number>8</number>
+                        </property>
+                        <item>
+                         <widget class="QPushButton" name="btnScanLineMultipart">
+                          <property name="text">
+                           <string>Scan</string>
+                          </property>
+                          <property name="autoDefault">
+                           <bool>false</bool>
+                          </property>
+                         </widget>
+                        </item>
+                        <item>
+                         <widget class="QPushButton" name="btnFixLineMultipart">
+                          <property name="text">
+                           <string>Fix It</string>
+                          </property>
+                          <property name="autoDefault">
+                           <bool>false</bool>
+                          </property>
+                         </widget>
+                        </item>
+                       </layout>
+                      </item>
+                     </layout>
+                    </widget>
+                   </item>
+                   <item>
+                    <widget class="QGroupBox" name="grpLineSelfOverlap">
+                     <property name="title">
+                      <string>1.2 Must Not Self-Overlap (BIG 2.4)</string>
+                     </property>
+                     <layout class="QVBoxLayout" name="vboxLineSelfOverlap">
+                      <property name="spacing">
+                       <number>8</number>
+                      </property>
+                      <item>
+                       <layout class="QFormLayout" name="formLineSelfOverlap">
+                        <property name="fieldGrowthPolicy">
+                         <enum>QFormLayout::ExpandingFieldsGrow</enum>
+                        </property>
+                        <item row="0" column="0">
+                         <widget class="QLabel" name="lblSelfOverlapMinLen">
+                          <property name="text">
+                           <string>Minimum Self-Overlap Length (m):</string>
+                          </property>
+                         </widget>
+                        </item>
+                        <item row="0" column="1">
+                         <widget class="QDoubleSpinBox" name="spinSelfOverlapMinLen">
+                          <property name="suffix">
+                           <string> m</string>
+                          </property>
+                          <property name="decimals">
+                           <number>4</number>
+                          </property>
+                          <property name="minimum">
+                           <double>0.000000000000000</double>
+                          </property>
+                          <property name="maximum">
+                           <double>1000.000000000000000</double>
+                          </property>
+                          <property name="singleStep">
+                           <double>0.010000000000000</double>
+                          </property>
+                          <property name="value">
+                           <double>0.010000000000000</double>
+                          </property>
+                         </widget>
+                        </item>
+                       </layout>
+                      </item>
+                      <item>
+                       <layout class="QHBoxLayout" name="hboxLineSelfOverlapActions">
+                        <property name="spacing">
+                         <number>8</number>
+                        </property>
+                        <item>
+                         <widget class="QPushButton" name="btnScanLineSelfOverlap">
+                          <property name="text">
+                           <string>Scan</string>
+                          </property>
+                          <property name="autoDefault">
+                           <bool>false</bool>
+                          </property>
+                         </widget>
+                        </item>
+                        <item>
+                         <widget class="QPushButton" name="btnFixLineSelfOverlap">
+                          <property name="text">
+                           <string>Fix It</string>
+                          </property>
+                          <property name="autoDefault">
+                           <bool>false</bool>
+                          </property>
+                         </widget>
+                        </item>
+                       </layout>
+                      </item>
+                     </layout>
+                    </widget>
+                   </item>
+                   <item>
+                    <widget class="QGroupBox" name="grpLineSelfIntersect">
+                     <property name="title">
+                      <string>1.3 Must Not Self-Intersect (BIG 2.3)</string>
+                     </property>
+                     <layout class="QVBoxLayout" name="vboxLineSelfIntersect">
+                      <property name="spacing">
+                       <number>8</number>
+                      </property>
+                      <item>
+                       <layout class="QFormLayout" name="formLineSelfIntersect">
+                        <property name="fieldGrowthPolicy">
+                         <enum>QFormLayout::ExpandingFieldsGrow</enum>
+                        </property>
+                        <item row="0" column="0">
+                         <widget class="QLabel" name="lblSelfIntersectRule">
+                          <property name="text">
+                           <string>Self-Intersection Fix Rule:</string>
+                          </property>
+                         </widget>
+                        </item>
+                        <item row="0" column="1">
+                         <widget class="QComboBox" name="cmbSelfIntersectRule">
+                          <item>
+                           <property name="text">
+                            <string>Split at Self-Intersection Point</string>
+                           </property>
+                          </item>
+                          <item>
+                           <property name="text">
+                            <string>Remove Small Self-Intersecting Loop</string>
+                           </property>
+                          </item>
+                         </widget>
+                        </item>
+                        <item row="1" column="0">
+                         <widget class="QLabel" name="lblMaxLoopLen">
+                          <property name="text">
+                           <string>Max Loop Length to Remove (m):</string>
+                          </property>
+                         </widget>
+                        </item>
+                        <item row="1" column="1">
+                         <widget class="QDoubleSpinBox" name="spinMaxLoopLen">
+                          <property name="suffix">
+                           <string> m</string>
+                          </property>
+                          <property name="decimals">
+                           <number>2</number>
+                          </property>
+                          <property name="minimum">
+                           <double>0.000000000000000</double>
+                          </property>
+                          <property name="maximum">
+                           <double>10000.000000000000000</double>
+                          </property>
+                          <property name="singleStep">
+                           <double>1.000000000000000</double>
+                          </property>
+                          <property name="value">
+                           <double>5.000000000000000</double>
+                          </property>
+                         </widget>
+                        </item>
+                       </layout>
+                      </item>
+                      <item>
+                       <layout class="QHBoxLayout" name="hboxLineSelfIntersectActions">
+                        <property name="spacing">
+                         <number>8</number>
+                        </property>
+                        <item>
+                         <widget class="QPushButton" name="btnScanLineSelfIntersect">
+                          <property name="text">
+                           <string>Scan</string>
+                          </property>
+                          <property name="autoDefault">
+                           <bool>false</bool>
+                          </property>
+                         </widget>
+                        </item>
+                        <item>
+                         <widget class="QPushButton" name="btnFixLineSelfIntersect">
+                          <property name="text">
+                           <string>Fix It</string>
+                          </property>
+                          <property name="autoDefault">
+                           <bool>false</bool>
+                          </property>
+                         </widget>
+                        </item>
+                       </layout>
+                      </item>
+                     </layout>
+                    </widget>
+                   </item>
+                   <item>
+                    <widget class="QGroupBox" name="grpLineSharpCorner">
+                     <property name="title">
+                      <string>1.4 Sharp Road Cornering (OSM Quality)</string>
+                     </property>
+                     <layout class="QVBoxLayout" name="vboxLineSharpCorner">
+                      <property name="spacing">
+                       <number>8</number>
+                      </property>
+                      <item>
+                       <layout class="QFormLayout" name="formLineSharpCorner">
+                        <property name="fieldGrowthPolicy">
+                         <enum>QFormLayout::ExpandingFieldsGrow</enum>
+                        </property>
+                        <item row="0" column="0">
+                         <widget class="QLabel" name="lblMinCornerAngle">
+                          <property name="text">
+                           <string>Minimum Corner Angle (deg):</string>
+                          </property>
+                         </widget>
+                        </item>
+                        <item row="0" column="1">
+                         <widget class="QDoubleSpinBox" name="spinMinCornerAngle">
+                          <property name="suffix">
+                           <string> deg</string>
+                          </property>
+                          <property name="decimals">
+                           <number>1</number>
+                          </property>
+                          <property name="minimum">
+                           <double>1.000000000000000</double>
+                          </property>
+                          <property name="maximum">
+                           <double>179.000000000000000</double>
+                          </property>
+                          <property name="singleStep">
+                           <double>5.000000000000000</double>
+                          </property>
+                          <property name="value">
+                           <double>30.000000000000000</double>
+                          </property>
+                         </widget>
+                        </item>
+                        <item row="1" column="0">
+                         <widget class="QLabel" name="lblMaxLegLen">
+                          <property name="text">
+                           <string>Max Adjacent Leg Length (m):</string>
+                          </property>
+                         </widget>
+                        </item>
+                        <item row="1" column="1">
+                         <widget class="QDoubleSpinBox" name="spinMaxLegLen">
+                          <property name="suffix">
+                           <string> m</string>
+                          </property>
+                          <property name="decimals">
+                           <number>2</number>
+                          </property>
+                          <property name="minimum">
+                           <double>0.000000000000000</double>
+                          </property>
+                          <property name="maximum">
+                           <double>10000.000000000000000</double>
+                          </property>
+                          <property name="singleStep">
+                           <double>1.000000000000000</double>
+                          </property>
+                          <property name="value">
+                           <double>0.000000000000000</double>
+                          </property>
+                         </widget>
+                        </item>
+                        <item row="2" column="0" colspan="2">
+                         <widget class="QCheckBox" name="chkIgnoreJunctions">
+                          <property name="text">
+                           <string>Ignore sharp angles at network junctions (degree &gt;= 3)</string>
+                          </property>
+                          <property name="checked">
+                           <bool>true</bool>
+                          </property>
+                         </widget>
+                        </item>
+                        <item row="3" column="0">
+                         <widget class="QLabel" name="lblSharpCornerRule">
+                          <property name="text">
+                           <string>Corner Fix Rule:</string>
+                          </property>
+                         </widget>
+                        </item>
+                        <item row="3" column="1">
+                         <widget class="QComboBox" name="cmbSharpCornerRule">
+                          <item>
+                           <property name="text">
+                            <string>Round Corner with Bezier Fillet</string>
+                           </property>
+                          </item>
+                          <item>
+                           <property name="text">
+                            <string>Prune Sharp Kickback Vertex</string>
+                           </property>
+                          </item>
+                         </widget>
+                        </item>
+                        <item row="4" column="0">
+                         <widget class="QLabel" name="lblFilletDist">
+                          <property name="text">
+                           <string>Fillet Distance (m):</string>
+                          </property>
+                         </widget>
+                        </item>
+                        <item row="4" column="1">
+                         <widget class="QDoubleSpinBox" name="spinFilletDist">
+                          <property name="suffix">
+                           <string> m</string>
+                          </property>
+                          <property name="decimals">
+                           <number>2</number>
+                          </property>
+                          <property name="minimum">
+                           <double>0.100000000000000</double>
+                          </property>
+                          <property name="maximum">
+                           <double>1000.000000000000000</double>
+                          </property>
+                          <property name="singleStep">
+                           <double>0.500000000000000</double>
+                          </property>
+                          <property name="value">
+                           <double>3.000000000000000</double>
+                          </property>
+                         </widget>
+                        </item>
+                        <item row="5" column="0">
+                         <widget class="QLabel" name="lblSmoothSegments">
+                          <property name="text">
+                           <string>Bezier Smoothing Segments:</string>
+                          </property>
+                         </widget>
+                        </item>
+                        <item row="5" column="1">
+                         <widget class="QSpinBox" name="spinSmoothSegments">
+                          <property name="minimum">
+                           <number>1</number>
+                          </property>
+                          <property name="maximum">
+                           <number>32</number>
+                          </property>
+                          <property name="value">
+                           <number>5</number>
+                          </property>
+                         </widget>
+                        </item>
+                       </layout>
+                      </item>
+                      <item>
+                       <layout class="QHBoxLayout" name="hboxLineSharpCornerActions">
+                        <property name="spacing">
+                         <number>8</number>
+                        </property>
+                        <item>
+                         <widget class="QPushButton" name="btnScanLineSharpCorner">
+                          <property name="text">
+                           <string>Scan</string>
+                          </property>
+                          <property name="autoDefault">
+                           <bool>false</bool>
+                          </property>
+                         </widget>
+                        </item>
+                        <item>
+                         <widget class="QPushButton" name="btnFixLineSharpCorner">
+                          <property name="text">
+                           <string>Fix It</string>
+                          </property>
+                          <property name="autoDefault">
+                           <bool>false</bool>
+                          </property>
+                         </widget>
+                        </item>
+                       </layout>
+                      </item>
+                     </layout>
+                    </widget>
+                   </item>
+                   <item>
+                    <spacer name="spacerGeomShape">
+                     <property name="orientation">
+                      <enum>Qt::Vertical</enum>
+                     </property>
+                     <property name="sizeHint" stdset="0">
+                      <size>
+                       <width>20</width>
+                       <height>12</height>
+                      </size>
+                     </property>
+                    </spacer>
+                   </item>
+                  </layout>
+                 </widget>
+                </widget>
+               </item>
+              </layout>
+             </widget>
+             <widget class="QWidget" name="tabInterLine">
+              <attribute name="title">
+               <string>2. Inter-Line</string>
+              </attribute>
+              <layout class="QVBoxLayout" name="vboxTabInterLine">
+               <property name="leftMargin">
+                <number>4</number>
+               </property>
+               <property name="topMargin">
+                <number>4</number>
+               </property>
+               <property name="rightMargin">
+                <number>4</number>
+               </property>
+               <property name="bottomMargin">
+                <number>4</number>
+               </property>
+               <item>
+                <widget class="QScrollArea" name="scrollInterLine">
+                 <property name="frameShape">
+                  <enum>QFrame::NoFrame</enum>
+                 </property>
+                 <property name="widgetResizable">
+                  <bool>true</bool>
+                 </property>
+                 <widget class="QWidget" name="scrollInterLineContents">
+                  <property name="geometry">
+                   <rect>
+                    <x>0</x>
+                    <y>0</y>
+                    <width>500</width>
+                    <height>520</height>
+                   </rect>
+                  </property>
+                  <layout class="QVBoxLayout" name="vboxScrollInterLine">
+                   <property name="spacing">
+                    <number>10</number>
+                   </property>
+                   <item>
+                    <widget class="QGroupBox" name="grpLineOverlap">
+                     <property name="title">
+                      <string>2.1 Must Not Overlap (BIG 2.1)</string>
+                     </property>
+                     <layout class="QVBoxLayout" name="vboxLineOverlap">
+                      <property name="spacing">
+                       <number>8</number>
+                      </property>
+                      <item>
+                       <layout class="QFormLayout" name="formLineOverlap">
+                        <property name="fieldGrowthPolicy">
+                         <enum>QFormLayout::ExpandingFieldsGrow</enum>
+                        </property>
+                        <item row="0" column="0">
+                         <widget class="QLabel" name="lblLineOverlapMinLen">
+                          <property name="text">
+                           <string>Minimum Overlap Length (m):</string>
+                          </property>
+                         </widget>
+                        </item>
+                        <item row="0" column="1">
+                         <widget class="QDoubleSpinBox" name="spinLineOverlapMinLen">
+                          <property name="suffix">
+                           <string> m</string>
+                          </property>
+                          <property name="decimals">
+                           <number>4</number>
+                          </property>
+                          <property name="minimum">
+                           <double>0.000000000000000</double>
+                          </property>
+                          <property name="maximum">
+                           <double>1000.000000000000000</double>
+                          </property>
+                          <property name="singleStep">
+                           <double>0.010000000000000</double>
+                          </property>
+                          <property name="value">
+                           <double>0.010000000000000</double>
+                          </property>
+                         </widget>
+                        </item>
+                        <item row="1" column="0">
+                         <widget class="QLabel" name="lblOverlapElevField">
+                          <property name="text">
+                           <string>Elevation / Grade Mode:</string>
+                          </property>
+                         </widget>
+                        </item>
+                        <item row="1" column="1">
+                         <widget class="QComboBox" name="cmbOverlapElevField"/>
+                        </item>
+                        <item row="2" column="0">
+                         <widget class="QLabel" name="lblOverlapZTol">
+                          <property name="text">
+                           <string>Elevation / Z Tolerance (m):</string>
+                          </property>
+                         </widget>
+                        </item>
+                        <item row="2" column="1">
+                         <widget class="QDoubleSpinBox" name="spinOverlapZTol">
+                          <property name="enabled">
+                           <bool>false</bool>
+                          </property>
+                          <property name="suffix">
+                           <string> m</string>
+                          </property>
+                          <property name="decimals">
+                           <number>2</number>
+                          </property>
+                          <property name="minimum">
+                           <double>0.000000000000000</double>
+                          </property>
+                          <property name="maximum">
+                           <double>1000.000000000000000</double>
+                          </property>
+                          <property name="singleStep">
+                           <double>0.500000000000000</double>
+                          </property>
+                          <property name="value">
+                           <double>2.000000000000000</double>
+                          </property>
+                         </widget>
+                        </item>
+                        <item row="3" column="0">
+                         <widget class="QLabel" name="lblLineOverlapRule">
+                          <property name="text">
+                           <string>Overlap Resolution Rule:</string>
+                          </property>
+                         </widget>
+                        </item>
+                        <item row="3" column="1">
+                         <widget class="QComboBox" name="cmbLineOverlapRule">
+                          <item>
+                           <property name="text">
+                            <string>Keep Lower FID</string>
+                           </property>
+                          </item>
+                          <item>
+                           <property name="text">
+                            <string>Keep Longer Feature</string>
+                           </property>
+                          </item>
+                          <item>
+                           <property name="text">
+                            <string>Keep Most Complete Attributes</string>
+                           </property>
+                          </item>
+                         </widget>
+                        </item>
+                       </layout>
+                      </item>
+                      <item>
+                       <layout class="QHBoxLayout" name="hboxLineOverlapActions">
+                        <property name="spacing">
+                         <number>8</number>
+                        </property>
+                        <item>
+                         <widget class="QPushButton" name="btnScanLineOverlap">
+                          <property name="text">
+                           <string>Scan</string>
+                          </property>
+                          <property name="autoDefault">
+                           <bool>false</bool>
+                          </property>
+                         </widget>
+                        </item>
+                        <item>
+                         <widget class="QPushButton" name="btnFixLineOverlap">
+                          <property name="text">
+                           <string>Fix It</string>
+                          </property>
+                          <property name="autoDefault">
+                           <bool>false</bool>
+                          </property>
+                         </widget>
+                        </item>
+                       </layout>
+                      </item>
+                     </layout>
+                    </widget>
+                   </item>
+                   <item>
+                    <widget class="QGroupBox" name="grpLineIntersect">
+                     <property name="title">
+                      <string>2.2 Must Not Intersect (BIG 2.2)</string>
+                     </property>
+                     <layout class="QVBoxLayout" name="vboxLineIntersect">
+                      <property name="spacing">
+                       <number>8</number>
+                      </property>
+                      <item>
+                       <layout class="QFormLayout" name="formLineIntersect">
+                        <property name="fieldGrowthPolicy">
+                         <enum>QFormLayout::ExpandingFieldsGrow</enum>
+                        </property>
+                        <item row="0" column="0">
+                         <widget class="QLabel" name="lblIntersectElevField">
+                          <property name="text">
+                           <string>Elevation / Grade Mode:</string>
+                          </property>
+                         </widget>
+                        </item>
+                        <item row="0" column="1">
+                         <widget class="QComboBox" name="cmbIntersectElevField"/>
+                        </item>
+                        <item row="1" column="0">
+                         <widget class="QLabel" name="lblIntersectZTol">
+                          <property name="text">
+                           <string>Elevation / Z Tolerance (m):</string>
+                          </property>
+                         </widget>
+                        </item>
+                        <item row="1" column="1">
+                         <widget class="QDoubleSpinBox" name="spinIntersectZTol">
+                          <property name="enabled">
+                           <bool>false</bool>
+                          </property>
+                          <property name="suffix">
+                           <string> m</string>
+                          </property>
+                          <property name="decimals">
+                           <number>2</number>
+                          </property>
+                          <property name="minimum">
+                           <double>0.000000000000000</double>
+                          </property>
+                          <property name="maximum">
+                           <double>1000.000000000000000</double>
+                          </property>
+                          <property name="singleStep">
+                           <double>0.500000000000000</double>
+                          </property>
+                          <property name="value">
+                           <double>2.000000000000000</double>
+                          </property>
+                         </widget>
+                        </item>
+                        <item row="2" column="0">
+                         <widget class="QLabel" name="lblLineIntersectRule">
+                          <property name="text">
+                           <string>Intersection Resolution Rule:</string>
+                          </property>
+                         </widget>
+                        </item>
+                        <item row="2" column="1">
+                         <widget class="QComboBox" name="cmbLineIntersectRule">
+                          <item>
+                           <property name="text">
+                            <string>Split Both Lines at Crossing</string>
+                           </property>
+                          </item>
+                          <item>
+                           <property name="text">
+                            <string>Trim Short Tail</string>
+                           </property>
+                          </item>
+                         </widget>
+                        </item>
+                        <item row="3" column="0">
+                         <widget class="QLabel" name="lblMaxTrimLen">
+                          <property name="text">
+                           <string>Max Tail Length to Trim (m):</string>
+                          </property>
+                         </widget>
+                        </item>
+                        <item row="3" column="1">
+                         <widget class="QDoubleSpinBox" name="spinMaxTrimLen">
+                          <property name="suffix">
+                           <string> m</string>
+                          </property>
+                          <property name="decimals">
+                           <number>2</number>
+                          </property>
+                          <property name="minimum">
+                           <double>0.000000000000000</double>
+                          </property>
+                          <property name="maximum">
+                           <double>10000.000000000000000</double>
+                          </property>
+                          <property name="singleStep">
+                           <double>0.500000000000000</double>
+                          </property>
+                          <property name="value">
+                           <double>3.000000000000000</double>
+                          </property>
+                         </widget>
+                        </item>
+                       </layout>
+                      </item>
+                      <item>
+                       <layout class="QHBoxLayout" name="hboxLineIntersectActions">
+                        <property name="spacing">
+                         <number>8</number>
+                        </property>
+                        <item>
+                         <widget class="QPushButton" name="btnScanLineIntersect">
+                          <property name="text">
+                           <string>Scan</string>
+                          </property>
+                          <property name="autoDefault">
+                           <bool>false</bool>
+                          </property>
+                         </widget>
+                        </item>
+                        <item>
+                         <widget class="QPushButton" name="btnFixLineIntersect">
+                          <property name="text">
+                           <string>Fix It</string>
+                          </property>
+                          <property name="autoDefault">
+                           <bool>false</bool>
+                          </property>
+                         </widget>
+                        </item>
+                       </layout>
+                      </item>
+                     </layout>
+                    </widget>
+                   </item>
+                   <item>
+                    <widget class="QGroupBox" name="grpLineTouchInterior">
+                     <property name="title">
+                      <string>2.3 Must Not Touch Interior (BIG 2.8)</string>
+                     </property>
+                     <layout class="QVBoxLayout" name="vboxLineTouchInterior">
+                      <property name="spacing">
+                       <number>8</number>
+                      </property>
+                      <item>
+                       <layout class="QFormLayout" name="formLineTouchInterior">
+                        <property name="fieldGrowthPolicy">
+                         <enum>QFormLayout::ExpandingFieldsGrow</enum>
+                        </property>
+                        <item row="0" column="0">
+                         <widget class="QLabel" name="lblTouchInteriorTol">
+                          <property name="text">
+                           <string>Endpoint Snap Tolerance (m):</string>
+                          </property>
+                         </widget>
+                        </item>
+                        <item row="0" column="1">
+                         <widget class="QDoubleSpinBox" name="spinTouchInteriorTol">
+                          <property name="suffix">
+                           <string> m</string>
+                          </property>
+                          <property name="decimals">
+                           <number>5</number>
+                          </property>
+                          <property name="minimum">
+                           <double>0.000000000000000</double>
+                          </property>
+                          <property name="maximum">
+                           <double>10.000000000000000</double>
+                          </property>
+                          <property name="singleStep">
+                           <double>0.000100000000000</double>
+                          </property>
+                          <property name="value">
+                           <double>0.000100000000000</double>
+                          </property>
+                         </widget>
+                        </item>
+                       </layout>
+                      </item>
+                      <item>
+                       <layout class="QHBoxLayout" name="hboxLineTouchInteriorActions">
+                        <property name="spacing">
+                         <number>8</number>
+                        </property>
+                        <item>
+                         <widget class="QPushButton" name="btnScanLineTouchInterior">
+                          <property name="text">
+                           <string>Scan</string>
+                          </property>
+                          <property name="autoDefault">
+                           <bool>false</bool>
+                          </property>
+                         </widget>
+                        </item>
+                        <item>
+                         <widget class="QPushButton" name="btnFixLineTouchInterior">
+                          <property name="text">
+                           <string>Fix It</string>
+                          </property>
+                          <property name="autoDefault">
+                           <bool>false</bool>
+                          </property>
+                         </widget>
+                        </item>
+                       </layout>
+                      </item>
+                     </layout>
+                    </widget>
+                   </item>
+                   <item>
+                    <spacer name="spacerInterLine">
+                     <property name="orientation">
+                      <enum>Qt::Vertical</enum>
+                     </property>
+                     <property name="sizeHint" stdset="0">
+                      <size>
+                       <width>20</width>
+                       <height>12</height>
+                      </size>
+                     </property>
+                    </spacer>
+                   </item>
+                  </layout>
+                 </widget>
+                </widget>
+               </item>
+              </layout>
+             </widget>
+             <widget class="QWidget" name="tabConnectivity">
+              <attribute name="title">
+               <string>3. Connectivity</string>
+              </attribute>
+              <layout class="QVBoxLayout" name="vboxTabConnectivity">
+               <property name="leftMargin">
+                <number>4</number>
+               </property>
+               <property name="topMargin">
+                <number>4</number>
+               </property>
+               <property name="rightMargin">
+                <number>4</number>
+               </property>
+               <property name="bottomMargin">
+                <number>4</number>
+               </property>
+               <item>
+                <widget class="QScrollArea" name="scrollConnectivity">
+                 <property name="frameShape">
+                  <enum>QFrame::NoFrame</enum>
+                 </property>
+                 <property name="widgetResizable">
+                  <bool>true</bool>
+                 </property>
+                 <widget class="QWidget" name="scrollConnectivityContents">
+                  <property name="geometry">
+                   <rect>
+                    <x>0</x>
+                    <y>0</y>
+                    <width>500</width>
+                    <height>460</height>
+                   </rect>
+                  </property>
+                  <layout class="QVBoxLayout" name="vboxScrollConnectivity">
+                   <property name="spacing">
+                    <number>10</number>
+                   </property>
+                   <item>
+                    <widget class="QGroupBox" name="grpLineDangle">
+                     <property name="title">
+                      <string>3.1 Must Not Have Dangles (BIG 2.7)</string>
+                     </property>
+                     <layout class="QVBoxLayout" name="vboxLineDangle">
+                      <property name="spacing">
+                       <number>8</number>
+                      </property>
+                      <item>
+                       <layout class="QFormLayout" name="formLineDangle">
+                        <property name="fieldGrowthPolicy">
+                         <enum>QFormLayout::ExpandingFieldsGrow</enum>
+                        </property>
+                        <item row="0" column="0">
+                         <widget class="QLabel" name="lblDangleMode">
+                          <property name="text">
+                           <string>Dangle Detection Mode:</string>
+                          </property>
+                         </widget>
+                        </item>
+                        <item row="0" column="1">
+                         <widget class="QComboBox" name="cmbDangleMode">
+                          <item>
+                           <property name="text">
+                            <string>Near Target Undershoot / Short Overshoot Only</string>
+                           </property>
+                          </item>
+                          <item>
+                           <property name="text">
+                            <string>Flag All Free Endpoints (Strict Closed Network)</string>
+                           </property>
+                          </item>
+                         </widget>
+                        </item>
+                        <item row="1" column="0">
+                         <widget class="QLabel" name="lblMaxDangleDist">
+                          <property name="text">
+                           <string>Max Undershoot Snap Distance (m):</string>
+                          </property>
+                         </widget>
+                        </item>
+                        <item row="1" column="1">
+                         <widget class="QDoubleSpinBox" name="spinMaxDangleDist">
+                          <property name="suffix">
+                           <string> m</string>
+                          </property>
+                          <property name="decimals">
+                           <number>2</number>
+                          </property>
+                          <property name="minimum">
+                           <double>0.010000000000000</double>
+                          </property>
+                          <property name="maximum">
+                           <double>1000.000000000000000</double>
+                          </property>
+                          <property name="singleStep">
+                           <double>0.500000000000000</double>
+                          </property>
+                          <property name="value">
+                           <double>3.000000000000000</double>
+                          </property>
+                         </widget>
+                        </item>
+                        <item row="2" column="0">
+                         <widget class="QLabel" name="lblMaxOvershootLen">
+                          <property name="text">
+                           <string>Max Overshoot Length (m):</string>
+                          </property>
+                         </widget>
+                        </item>
+                        <item row="2" column="1">
+                         <widget class="QDoubleSpinBox" name="spinMaxOvershootLen">
+                          <property name="suffix">
+                           <string> m</string>
+                          </property>
+                          <property name="decimals">
+                           <number>2</number>
+                          </property>
+                          <property name="minimum">
+                           <double>0.000000000000000</double>
+                          </property>
+                          <property name="maximum">
+                           <double>1000.000000000000000</double>
+                          </property>
+                          <property name="singleStep">
+                           <double>0.500000000000000</double>
+                          </property>
+                          <property name="value">
+                           <double>3.000000000000000</double>
+                          </property>
+                         </widget>
+                        </item>
+                        <item row="3" column="0">
+                         <widget class="QLabel" name="lblAoiLayer">
+                          <property name="text">
+                           <string>AOI Boundary (Exempt Perimeter):</string>
+                          </property>
+                         </widget>
+                        </item>
+                        <item row="3" column="1">
+                         <widget class="QComboBox" name="cmbAoiLayer"/>
+                        </item>
+                        <item row="4" column="0">
+                         <widget class="QLabel" name="lblAoiEdgeTol">
+                          <property name="text">
+                           <string>AOI Edge Tolerance (m):</string>
+                          </property>
+                         </widget>
+                        </item>
+                        <item row="4" column="1">
+                         <widget class="QDoubleSpinBox" name="spinAoiEdgeTol">
+                          <property name="suffix">
+                           <string> m</string>
+                          </property>
+                          <property name="decimals">
+                           <number>2</number>
+                          </property>
+                          <property name="minimum">
+                           <double>0.000000000000000</double>
+                          </property>
+                          <property name="maximum">
+                           <double>1000.000000000000000</double>
+                          </property>
+                          <property name="singleStep">
+                           <double>0.500000000000000</double>
+                          </property>
+                          <property name="value">
+                           <double>1.000000000000000</double>
+                          </property>
+                         </widget>
+                        </item>
+                        <item row="5" column="0">
+                         <widget class="QLabel" name="lblUndershootRule">
+                          <property name="text">
+                           <string>Undershoot Repair Rule:</string>
+                          </property>
+                         </widget>
+                        </item>
+                        <item row="5" column="1">
+                         <widget class="QComboBox" name="cmbUndershootRule">
+                          <item>
+                           <property name="text">
+                            <string>Snap to Nearest Point on Target</string>
+                           </property>
+                          </item>
+                          <item>
+                           <property name="text">
+                            <string>Ray-Extend Straight Along End Segment</string>
+                           </property>
+                          </item>
+                         </widget>
+                        </item>
+                       </layout>
+                      </item>
+                      <item>
+                       <widget class="QCheckBox" name="chkSplitTargetAtSnap">
+                        <property name="text">
+                         <string>Split target line at snap junction (avoid T-junction)</string>
+                        </property>
+                        <property name="checked">
+                         <bool>true</bool>
+                        </property>
+                       </widget>
+                      </item>
+                      <item>
+                       <widget class="QCheckBox" name="chkTrimOvershoots">
+                        <property name="text">
+                         <string>Trim detected overshoots during Fix It</string>
+                        </property>
+                        <property name="checked">
+                         <bool>true</bool>
+                        </property>
+                       </widget>
+                      </item>
+                      <item>
+                       <layout class="QHBoxLayout" name="hboxLineDangleActions">
+                        <property name="spacing">
+                         <number>8</number>
+                        </property>
+                        <item>
+                         <widget class="QPushButton" name="btnScanLineDangle">
+                          <property name="text">
+                           <string>Scan</string>
+                          </property>
+                          <property name="autoDefault">
+                           <bool>false</bool>
+                          </property>
+                         </widget>
+                        </item>
+                        <item>
+                         <widget class="QPushButton" name="btnFixLineDangle">
+                          <property name="text">
+                           <string>Fix It</string>
+                          </property>
+                          <property name="autoDefault">
+                           <bool>false</bool>
+                          </property>
+                         </widget>
+                        </item>
+                       </layout>
+                      </item>
+                     </layout>
+                    </widget>
+                   </item>
+                   <item>
+                    <spacer name="spacerConnectivity">
+                     <property name="orientation">
+                      <enum>Qt::Vertical</enum>
+                     </property>
+                     <property name="sizeHint" stdset="0">
+                      <size>
+                       <width>20</width>
+                       <height>12</height>
+                      </size>
+                     </property>
+                    </spacer>
+                   </item>
+                  </layout>
+                 </widget>
+                </widget>
+               </item>
+              </layout>
+             </widget>
+             <widget class="QWidget" name="tabSimplification">
+              <attribute name="title">
+               <string>4. Simplification</string>
+              </attribute>
+              <layout class="QVBoxLayout" name="vboxTabSimplification">
+               <property name="leftMargin">
+                <number>4</number>
+               </property>
+               <property name="topMargin">
+                <number>4</number>
+               </property>
+               <property name="rightMargin">
+                <number>4</number>
+               </property>
+               <property name="bottomMargin">
+                <number>4</number>
+               </property>
+               <item>
+                <widget class="QScrollArea" name="scrollSimplification">
+                 <property name="frameShape">
+                  <enum>QFrame::NoFrame</enum>
+                 </property>
+                 <property name="widgetResizable">
+                  <bool>true</bool>
+                 </property>
+                 <widget class="QWidget" name="scrollSimplificationContents">
+                  <property name="geometry">
+                   <rect>
+                    <x>0</x>
+                    <y>0</y>
+                    <width>500</width>
+                    <height>300</height>
+                   </rect>
+                  </property>
+                  <layout class="QVBoxLayout" name="vboxScrollSimplification">
+                   <property name="spacing">
+                    <number>10</number>
+                   </property>
+                   <item>
+                    <widget class="QGroupBox" name="grpLinePseudoNode">
+                     <property name="title">
+                      <string>4.1 Must Not Have Pseudo Nodes (BIG 2.5)</string>
+                     </property>
+                     <layout class="QVBoxLayout" name="vboxLinePseudoNode">
+                      <property name="spacing">
+                       <number>8</number>
+                      </property>
+                      <item>
+                       <layout class="QFormLayout" name="formLinePseudoNode">
+                        <property name="fieldGrowthPolicy">
+                         <enum>QFormLayout::ExpandingFieldsGrow</enum>
+                        </property>
+                        <item row="0" column="0">
+                         <widget class="QLabel" name="lblPseudoAttrField">
+                          <property name="text">
+                           <string>Attribute Matching Mode:</string>
+                          </property>
+                         </widget>
+                        </item>
+                        <item row="0" column="1">
+                         <widget class="QComboBox" name="cmbPseudoAttrField"/>
+                        </item>
+                        <item row="1" column="0">
+                         <widget class="QLabel" name="lblPseudoSnapTol">
+                          <property name="text">
+                           <string>Endpoint Snap Tolerance (m):</string>
+                          </property>
+                         </widget>
+                        </item>
+                        <item row="1" column="1">
+                         <widget class="QDoubleSpinBox" name="spinPseudoSnapTol">
+                          <property name="suffix">
+                           <string> m</string>
+                          </property>
+                          <property name="decimals">
+                           <number>5</number>
+                          </property>
+                          <property name="minimum">
+                           <double>0.000000000000000</double>
+                          </property>
+                          <property name="maximum">
+                           <double>10.000000000000000</double>
+                          </property>
+                          <property name="singleStep">
+                           <double>0.000100000000000</double>
+                          </property>
+                          <property name="value">
+                           <double>0.000100000000000</double>
+                          </property>
+                         </widget>
+                        </item>
+                       </layout>
+                      </item>
+                      <item>
+                       <layout class="QHBoxLayout" name="hboxLinePseudoNodeActions">
+                        <property name="spacing">
+                         <number>8</number>
+                        </property>
+                        <item>
+                         <widget class="QPushButton" name="btnScanLinePseudoNode">
+                          <property name="text">
+                           <string>Scan</string>
+                          </property>
+                          <property name="autoDefault">
+                           <bool>false</bool>
+                          </property>
+                         </widget>
+                        </item>
+                        <item>
+                         <widget class="QPushButton" name="btnFixLinePseudoNode">
+                          <property name="text">
+                           <string>Fix It</string>
+                          </property>
+                          <property name="autoDefault">
+                           <bool>false</bool>
+                          </property>
+                         </widget>
+                        </item>
+                       </layout>
+                      </item>
+                     </layout>
+                    </widget>
+                   </item>
+                   <item>
+                    <spacer name="spacerSimplification">
+                     <property name="orientation">
+                      <enum>Qt::Vertical</enum>
+                     </property>
+                     <property name="sizeHint" stdset="0">
+                      <size>
+                       <width>20</width>
+                       <height>12</height>
+                      </size>
+                     </property>
+                    </spacer>
+                   </item>
+                  </layout>
+                 </widget>
+                </widget>
+               </item>
+              </layout>
+             </widget>
+            </widget>
+           </item>
+          </layout>
+         </widget>
+         <widget class="QGroupBox" name="grpHelp">
+          <property name="minimumSize">
+           <size>
+            <width>320</width>
+            <height>0</height>
+           </size>
+          </property>
+          <property name="title">
+           <string>Parameter Help</string>
+          </property>
+          <layout class="QVBoxLayout" name="vboxHelp">
+           <property name="leftMargin">
+            <number>6</number>
+           </property>
+           <property name="topMargin">
+            <number>6</number>
+           </property>
+           <property name="rightMargin">
+            <number>6</number>
+           </property>
+           <property name="bottomMargin">
+            <number>6</number>
+           </property>
+           <item>
+            <widget class="QTextBrowser" name="txtParameterHelp">
+             <property name="readOnly">
+              <bool>true</bool>
+             </property>
+             <property name="openExternalLinks">
+              <bool>false</bool>
+             </property>
+            </widget>
+           </item>
+          </layout>
+         </widget>
+        </widget>
+       </item>
+      </layout>
+     </widget>
+     <widget class="QWidget" name="tabLog">
+      <attribute name="title">
+       <string>Log</string>
+      </attribute>
+      <layout class="QVBoxLayout" name="verticalLayoutTabLog" stretch="2,3,0">
+       <property name="spacing">
+        <number>8</number>
+       </property>
+       <property name="leftMargin">
+        <number>8</number>
+       </property>
+       <property name="topMargin">
+        <number>8</number>
+       </property>
+       <property name="rightMargin">
+        <number>8</number>
+       </property>
+       <property name="bottomMargin">
+        <number>8</number>
+       </property>
+       <item>
+        <widget class="QGroupBox" name="grpSummary">
+         <property name="title">
+          <string>Topology Run Summary</string>
+         </property>
+         <layout class="QVBoxLayout" name="vboxSummary">
+          <item>
+           <widget class="QTableWidget" name="tblSummary">
+            <property name="editTriggers">
+             <set>QAbstractItemView::NoEditTriggers</set>
+            </property>
+            <property name="alternatingRowColors">
+             <bool>true</bool>
+            </property>
+            <property name="selectionMode">
+             <enum>QAbstractItemView::SingleSelection</enum>
+            </property>
+            <property name="selectionBehavior">
+             <enum>QAbstractItemView::SelectRows</enum>
+            </property>
+            <property name="columnCount">
+             <number>5</number>
+            </property>
+            <column>
+             <property name="text">
+              <string>Section</string>
+             </property>
+            </column>
+            <column>
+             <property name="text">
+              <string>Action</string>
+             </property>
+            </column>
+            <column>
+             <property name="text">
+              <string>Count</string>
+             </property>
+            </column>
+            <column>
+             <property name="text">
+              <string>Total Length (m)</string>
+             </property>
+            </column>
+            <column>
+             <property name="text">
+              <string>Status</string>
+             </property>
+            </column>
+           </widget>
+          </item>
+         </layout>
+        </widget>
+       </item>
+       <item>
+        <widget class="QGroupBox" name="grpConsoleLog">
+         <property name="title">
+          <string>Execution Console</string>
+         </property>
+         <layout class="QVBoxLayout" name="vboxConsoleLog">
+          <item>
+           <widget class="QPlainTextEdit" name="txtLog">
+            <property name="readOnly">
+             <bool>true</bool>
+            </property>
+           </widget>
+          </item>
+         </layout>
+        </widget>
+       </item>
+       <item>
+        <layout class="QHBoxLayout" name="hboxLogControls">
+         <item>
+          <spacer name="horizontalSpacerLog">
+           <property name="orientation">
+            <enum>Qt::Horizontal</enum>
+           </property>
+           <property name="sizeHint" stdset="0">
+            <size>
+             <width>40</width>
+             <height>20</height>
+            </size>
+           </property>
+          </spacer>
+         </item>
+         <item>
+          <widget class="QPushButton" name="btnClearLog">
+           <property name="text">
+            <string>Clear Log</string>
+           </property>
+           <property name="autoDefault">
+            <bool>false</bool>
+           </property>
+           <property name="default">
+            <bool>false</bool>
+           </property>
+          </widget>
+         </item>
+        </layout>
+       </item>
+      </layout>
+     </widget>
+    </widget>
+   </item>
+   <item>
+    <widget class="QFrame" name="frameBottom">
+     <property name="frameShape">
+      <enum>QFrame::NoFrame</enum>
+     </property>
+     <layout class="QHBoxLayout" name="hboxBottomBar">
+      <property name="spacing">
+       <number>10</number>
+      </property>
+      <property name="leftMargin">
+       <number>0</number>
+      </property>
+      <property name="topMargin">
+       <number>0</number>
+      </property>
+      <property name="rightMargin">
+       <number>0</number>
+      </property>
+      <property name="bottomMargin">
+       <number>0</number>
+      </property>
+      <item>
+       <widget class="QProgressBar" name="progressBar">
+        <property name="minimum">
+         <number>0</number>
+        </property>
+        <property name="maximum">
+         <number>100</number>
+        </property>
+        <property name="value">
+         <number>0</number>
+        </property>
+        <property name="textVisible">
+         <bool>true</bool>
+        </property>
+       </widget>
+      </item>
+      <item>
+       <widget class="QPushButton" name="btnClose">
+        <property name="minimumSize">
+         <size>
+          <width>96</width>
+          <height>0</height>
+         </size>
+        </property>
+        <property name="text">
+         <string>Close</string>
+        </property>
+        <property name="autoDefault">
+         <bool>false</bool>
+        </property>
+        <property name="default">
+         <bool>false</bool>
+        </property>
+       </widget>
+      </item>
+     </layout>
+    </widget>
+   </item>
+  </layout>
+ </widget>
+ <resources/>
+ <connections/>
+</ui>

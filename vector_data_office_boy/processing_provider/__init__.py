@@ -1,4 +1,4 @@
-"""QGIS Processing provider package for Vector Data Office Boy."""
+"""QGIS Processing provider package for Vector Data Office Boy (Point, Line, and Polygon)."""
 
 from __future__ import annotations
 
