@@ -26,7 +26,7 @@ from scripts.package_plugin import (
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 DATA_TEST_DIR = REPO_ROOT / "data_test"
-VECTOR_DATA_TEST_SHP = DATA_TEST_DIR / "vector_data_test.shp"
+VECTOR_DATA_TEST_SHP = DATA_TEST_DIR / "demo_data_polygon.shp"
 
 EMOJI_PATTERN = re.compile(
     "["
@@ -103,12 +103,12 @@ def test_version_consistency_across_repo_manifests() -> None:
 
 def test_no_temporary_lock_files_in_data_test() -> None:
     """Ensure no ArcGIS lock files remain inside data_test."""
-    lock_files = list(DATA_TEST_DIR.glob("*.sr.lock")) + list(DATA_TEST_DIR.glob("*.lck"))
+    lock_files = list(DATA_TEST_DIR.rglob("*.sr.lock")) + list(DATA_TEST_DIR.rglob("*.lck"))
     assert lock_files == [], f"Unexpected shapefile lock files found: {lock_files}"
 
 
 def test_benchmark_shapefile_loads_cleanly_and_is_unmodified() -> None:
-    """Verify data_test/vector_data_test.shp loads expected schema without mutation."""
+    """Verify data_test/demo_data_polygon.shp loads expected schema without mutation."""
     required_sidecars = [".shp", ".shx", ".dbf", ".prj", ".cpg"]
     for ext in required_sidecars:
         sidecar = VECTOR_DATA_TEST_SHP.with_suffix(ext)

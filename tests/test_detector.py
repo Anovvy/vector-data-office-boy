@@ -103,7 +103,7 @@ def test_scan_synthetic_all_categories(synthetic_topology_shp: Path) -> None:
 
 
 def test_scan_benchmark_copy_all_categories(tmp_path: Path) -> None:
-    """Scan an isolated temporary copy of data_test/vector_data_test.shp safely."""
+    """Scan an isolated temporary copy of data_test/demo_data_polygon.shp safely."""
     before_hash = compute_sha256(BENCHMARK_SHP)
     copied_shp = temp_vector_data_test_shp(tmp_path)
 
