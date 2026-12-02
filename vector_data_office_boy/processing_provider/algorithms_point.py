@@ -83,26 +83,32 @@ class _BasePointDuplicateAlgorithm(_BasePointAlgorithm):
         self.addParameter(
             QgsProcessingParameterField(
                 self.MATCH_FIELD,
-                "Attribute Field (used when Mode is 'Specific Field')",
+                "Attribute Field(s) (used when Mode is 'Selected Attribute Fields')",
                 parentLayerParameterName=self.INPUT,
+                allowMultiple=True,
                 optional=True,
             )
         )
 
-    def _resolve_match_mode_and_field(
+    def _resolve_match_mode_and_fields(
         self,
         parameters: dict[str, Any],
         context: Any,
-    ) -> tuple[str, str]:
+    ) -> tuple[str, tuple[str, ...]]:
         mode_idx = self.parameterAsEnum(parameters, self.MATCH_MODE, context)
         mode_idx = max(0, min(mode_idx, len(ATTR_MATCH_MODE_SLUGS) - 1))
         match_mode = ATTR_MATCH_MODE_SLUGS[mode_idx]
-        match_field = self.parameterAsString(parameters, self.MATCH_FIELD, context).strip()
-        if match_mode == "field" and not match_field:
+        selected_fields = tuple(
+            str(f).strip()
+            for f in self.parameterAsFields(parameters, self.MATCH_FIELD, context)
+            if str(f).strip()
+        )
+        if match_mode == "field" and not selected_fields:
             raise QgsProcessingException(
-                "Please select an Attribute Field when Attribute Matching Mode is 'Specific Field'."
+                "Please select at least one Attribute Field when Attribute Matching Mode is "
+                "'Selected Attribute Fields (1 or more)'."
             )
-        return match_mode, match_field
+        return match_mode, selected_fields
 
 
 class ScanPointDuplicatesAlgorithm(_BasePointDuplicateAlgorithm):
@@ -134,11 +140,11 @@ class ScanPointDuplicatesAlgorithm(_BasePointDuplicateAlgorithm):
         feedback: Any,
     ) -> dict[str, Any]:
         """Run duplicate point scan."""
-        match_mode, match_field = self._resolve_match_mode_and_field(parameters, context)
+        match_mode, match_fields = self._resolve_match_mode_and_fields(parameters, context)
         cfg = build_point_duplicate_config(
             tolerance_m=self.parameterAsDouble(parameters, self.TOLERANCE_M, context),
             match_mode=match_mode,
-            match_field=match_field,
+            match_fields=match_fields,
             selected_only=self.parameterAsBool(parameters, self.SELECTED_ONLY, context),
             curve_chord_tol_m=self.parameterAsDouble(parameters, self.CURVE_CHORD_TOL_M, context),
             recalc_attrs=False,
@@ -232,11 +238,11 @@ class FixPointDuplicatesAlgorithm(_BasePointDuplicateAlgorithm):
         feedback: Any,
     ) -> dict[str, Any]:
         """Run in-place duplicate point repair."""
-        match_mode, match_field = self._resolve_match_mode_and_field(parameters, context)
+        match_mode, match_fields = self._resolve_match_mode_and_fields(parameters, context)
         cfg = build_point_duplicate_config(
             tolerance_m=self.parameterAsDouble(parameters, self.TOLERANCE_M, context),
             match_mode=match_mode,
-            match_field=match_field,
+            match_fields=match_fields,
             rule_index=self.parameterAsEnum(parameters, self.FIX_RULE, context),
             offset_distance_m=self.parameterAsDouble(parameters, self.OFFSET_DISTANCE_M, context),
             selected_only=self.parameterAsBool(parameters, self.SELECTED_ONLY, context),

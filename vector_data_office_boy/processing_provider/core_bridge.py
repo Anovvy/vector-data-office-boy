@@ -9,9 +9,9 @@ from enum import Enum
 from typing import Any, Literal, get_args, get_origin, get_type_hints
 
 OVERLAP_RULE_LABELS: tuple[str, ...] = (
-    "Cut Hole in Host Polygon (Keep All Features)",
+    "Cut Hole in Host Polygon",
     "Subtract Overlap from Larger Polygon",
-    "Keep Lower FID (Subtract from Higher FID)",
+    "Keep Lower FID",
 )
 
 GAP_RULE_LABELS: tuple[str, ...] = (
@@ -23,13 +23,13 @@ GAP_RULE_LABELS: tuple[str, ...] = (
 SLIVER_RULE_LABELS: tuple[str, ...] = (
     "Longest Shared Boundary",
     "Largest Neighbor Area",
-    "Same Attribute Class (TEMA/JENIS)",
+    "Same Attribute Class",
 )
 
 ATTR_MATCH_MODE_LABELS: tuple[str, ...] = (
     "All Non-ID Attributes",
-    "Ignore Attributes (Strict Spatial)",
-    "Specific Field",
+    "Ignore Attributes",
+    "Selected Attribute Fields (1 or more)",
 )
 
 ATTR_MATCH_MODE_SLUGS: tuple[str, ...] = (
@@ -789,10 +789,30 @@ def build_sliver_config(
     return SliverConfig(**kwargs)
 
 
+def _assign_attr_match_fields(
+    kwargs: dict[str, Any],
+    fields: dict[str, Any],
+    match_mode: str,
+    match_field: str,
+    match_fields: tuple[str, ...] | list[str],
+) -> None:
+    """Assign attribute match mode, legacy single field, and multi-field tuple cleanly."""
+    resolved_fields = tuple(str(name).strip() for name in match_fields if str(name).strip())
+    single_field = str(match_field).strip()
+    if not resolved_fields and single_field:
+        resolved_fields = (single_field,)
+    if not single_field and resolved_fields:
+        single_field = resolved_fields[0]
+    _assign_first_matching_field(kwargs, fields, ("match_mode",), str(match_mode))
+    _assign_first_matching_field(kwargs, fields, ("match_field",), single_field)
+    _assign_first_matching_field(kwargs, fields, ("match_fields",), resolved_fields)
+
+
 def build_point_duplicate_config(
     tolerance_m: float = 0.001,
     match_mode: str = "all_non_id",
     match_field: str = "",
+    match_fields: tuple[str, ...] | list[str] = (),
     rule_index: int = 0,
     offset_distance_m: float = 1.0,
     selected_only: bool = False,
@@ -804,8 +824,7 @@ def build_point_duplicate_config(
     fields, _ = _get_field_names_and_defaults(PointDuplicateConfig)
     kwargs: dict[str, Any] = {}
     _assign_first_matching_field(kwargs, fields, ("tolerance_m",), float(tolerance_m))
-    _assign_first_matching_field(kwargs, fields, ("match_mode",), str(match_mode))
-    _assign_first_matching_field(kwargs, fields, ("match_field",), str(match_field))
+    _assign_attr_match_fields(kwargs, fields, match_mode, match_field, match_fields)
     _assign_first_matching_field(
         kwargs,
         fields,
@@ -1099,6 +1118,7 @@ def build_line_dangle_config(
 def build_line_pseudo_node_config(
     match_mode: str = "all_non_id",
     match_field: str = "",
+    match_fields: tuple[str, ...] | list[str] = (),
     snap_tolerance_m: float = 1e-4,
     selected_only: bool = False,
     curve_chord_tol_m: float = 0.005,
@@ -1108,8 +1128,7 @@ def build_line_pseudo_node_config(
     ensure_core_available()
     fields, _ = _get_field_names_and_defaults(LinePseudoNodeConfig)
     kwargs: dict[str, Any] = {}
-    _assign_first_matching_field(kwargs, fields, ("match_mode",), str(match_mode))
-    _assign_first_matching_field(kwargs, fields, ("match_field",), str(match_field))
+    _assign_attr_match_fields(kwargs, fields, match_mode, match_field, match_fields)
     _assign_first_matching_field(kwargs, fields, ("snap_tolerance_m",), float(snap_tolerance_m))
     _assign_common_options(
         kwargs,

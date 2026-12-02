@@ -57,12 +57,18 @@ from vector_data_office_boy.processing_provider.core_bridge import (
 )
 from vector_data_office_boy.ui.common import (
     build_help_html,
+    configure_help_browser_resources,
     configure_split_dialog_layout,
     get_validated_layer,
     install_help_event_filters,
     notify_memory_fallback,
+    populate_attr_match_mode_combo,
+    populate_checkable_field_list,
     populate_vector_layer_combo,
+    set_all_checkable_fields,
+    update_checked_fields_label,
     upsert_summary_row,
+    validate_attr_match_fields,
 )
 
 _UI_PATH = Path(__file__).resolve().parent / "line_dialog_base.ui"
@@ -96,8 +102,8 @@ PARAMETER_HELP_DOCS: dict[str, str] = {
     "chkRecalcAttrs": build_help_html(
         "Recalculate Line Length Attribute Fields",
         "Boolean Checkbox | Default: Checked (True)",
-        "Updates existing length columns (<code>Shape_Leng</code>, <code>Shape_Le_1</code>, "
-        "<code>PANJANG_M</code>, <code>LENGTH_M</code>) from repaired line geometries after Fix It.",
+        "Updates existing length columns (<code>Shape_Leng</code>, <code>LEN_M</code>, "
+        "<code>LENGTH_M</code>) from repaired line geometries after Fix It.",
         [],
     ),
     "chkSelectedOnly": build_help_html(
@@ -129,6 +135,28 @@ PARAMETER_HELP_DOCS: dict[str, str] = {
             ),
         ],
     ),
+    "grpLineMultipart": build_help_html(
+        "1.1 Must Be Single Part",
+        "Line Topology Tool",
+        "A multipart line stores disconnected line segments under a single feature row. Exploding "
+        "multipart records into separate single-part lines keeps network routing, linear "
+        "referencing, and per-segment attributes clean and unambiguous.",
+        [
+            (
+                "What This Tool Does:",
+                "<ul>"
+                "<li><b>Scan:</b> Flags every MultiLineString feature with multiple disconnected "
+                "parts in a temporary Orange error layer.</li>"
+                "<li><b>Fix It:</b> Optionally welds touching parts first, then explodes multipart "
+                "records into single-part LineString features with copied attributes.</li>"
+                "</ul>",
+            ),
+        ],
+        accent_color="#FF8C00",
+        badge_text="Orange #FF8C00",
+        diagram_file="line_multipart.png",
+        diagram_width=270,
+    ),
     "chkMergeConnectedFirst": build_help_html(
         "Merge Contiguous Segments Before Exploding",
         "Boolean Checkbox | Default: Unchecked (False)",
@@ -156,6 +184,28 @@ PARAMETER_HELP_DOCS: dict[str, str] = {
         [],
         accent_color="#FF8C00",
         badge_text="Orange #FF8C00",
+    ),
+    "grpLineSelfOverlap": build_help_html(
+        "1.2 Must Not Self-Overlap",
+        "Line Topology Tool",
+        "A self-overlap occurs when a single line feature doubles back and retraces part of its "
+        "own geometry. Self-overlapping segments inflate measured line length and create ambiguous "
+        "loops during network topology construction.",
+        [
+            (
+                "What This Tool Does:",
+                "<ul>"
+                "<li><b>Scan:</b> Detects single-feature retraced segments above the minimum "
+                "overlap length in a temporary Deep Orange error layer.</li>"
+                "<li><b>Fix It:</b> Strips redundant doubled-back sub-segments while preserving "
+                "the valid primary path.</li>"
+                "</ul>",
+            ),
+        ],
+        accent_color="#FF5500",
+        badge_text="Deep Orange #FF5500",
+        diagram_file="line_self_overlap.png",
+        diagram_width=270,
     ),
     "spinSelfOverlapMinLen": build_help_html(
         "Minimum Self-Overlap Length (m)",
@@ -197,6 +247,28 @@ PARAMETER_HELP_DOCS: dict[str, str] = {
         [],
         accent_color="#FF5500",
         badge_text="Deep Orange #FF5500",
+    ),
+    "grpLineSelfIntersect": build_help_html(
+        "1.3 Must Not Self-Intersect",
+        "Line Topology Tool",
+        "A line self-intersection occurs when a single line crosses over itself (such as a figure-8 "
+        "twist or accidental pigtail loop). Planar network rules require splitting crossings or "
+        "pruning unintended loops so routing edges remain topologically simple.",
+        [
+            (
+                "What This Tool Does:",
+                "<ul>"
+                "<li><b>Scan:</b> Locates interior self-crossing points within individual lines and "
+                "outputs a temporary Magenta point error layer.</li>"
+                "<li><b>Fix It:</b> Splits the line cleanly at self-intersections or removes short "
+                "closed loops below the configured length threshold.</li>"
+                "</ul>",
+            ),
+        ],
+        accent_color="#E6007A",
+        badge_text="Magenta #E6007A",
+        diagram_file="line_self_intersect.png",
+        diagram_width=270,
     ),
     "cmbSelfIntersectRule": build_help_html(
         "Self-Intersection Fix Rule",
@@ -258,6 +330,28 @@ PARAMETER_HELP_DOCS: dict[str, str] = {
         [],
         accent_color="#E6007A",
         badge_text="Magenta #E6007A",
+    ),
+    "grpLineSharpCorner": build_help_html(
+        "1.4 Sharp Road Cornering",
+        "Line Topology Tool",
+        "Sharp line corners are abrupt acute vertex bends or digitizing kickbacks along roads, "
+        "paths, or contours. Smoothing tight bends or pruning sharp spike vertices improves "
+        "cartographic legibility and vehicle-path geometry quality.",
+        [
+            (
+                "What This Tool Does:",
+                "<ul>"
+                "<li><b>Scan:</b> Detects acute interior vertices sharper than the minimum corner "
+                "angle (optionally skipping intersections) in a temporary Blue point error layer.</li>"
+                "<li><b>Fix It:</b> Rounds sharp corners using a Bezier fillet curve or prunes "
+                "errant kickback vertices directly.</li>"
+                "</ul>",
+            ),
+        ],
+        accent_color="#0077FF",
+        badge_text="Blue #0077FF",
+        diagram_file="line_sharp_corner.png",
+        diagram_width=270,
     ),
     "spinMinCornerAngle": build_help_html(
         "Minimum Corner Angle (deg)",
@@ -397,6 +491,28 @@ PARAMETER_HELP_DOCS: dict[str, str] = {
         accent_color="#0077FF",
         badge_text="Blue #0077FF",
     ),
+    "grpLineOverlap": build_help_html(
+        "2.1 Must Not Overlap",
+        "Line Topology Tool",
+        "A line overlap occurs when two distinct line features share a collinear segment on the "
+        "same grade level. Overlapping lines double-count network distances and cause ambiguous "
+        "edge selection in routing graphs.",
+        [
+            (
+                "What This Tool Does:",
+                "<ul>"
+                "<li><b>Scan:</b> Detects shared overlapping line segments (with optional 3D or "
+                "grade-level exemption) in a temporary Red line error layer.</li>"
+                "<li><b>Fix It:</b> Subtracts duplicate overlapping segments from lower-priority "
+                "features according to the chosen resolution rule.</li>"
+                "</ul>",
+            ),
+        ],
+        accent_color="#FF2400",
+        badge_text="Red #FF2400",
+        diagram_file="line_overlap.png",
+        diagram_width=270,
+    ),
     "spinLineOverlapMinLen": build_help_html(
         "Minimum Line Overlap Length (m)",
         "DoubleSpinBox (0.0000 to 1000.0000 m) | Default: 0.0100 m",
@@ -492,6 +608,28 @@ PARAMETER_HELP_DOCS: dict[str, str] = {
         accent_color="#FF2400",
         badge_text="Red #FF2400",
     ),
+    "grpLineIntersect": build_help_html(
+        "2.2 Must Not Intersect",
+        "Line Topology Tool",
+        "An un-noded intersection occurs when two lines cross through each other without sharing "
+        "a topological vertex or endpoint split. Planar networks require splitting crossings (unless "
+        "grade-separated by bridges or tunnels) so traffic and flow can transfer cleanly.",
+        [
+            (
+                "What This Tool Does:",
+                "<ul>"
+                "<li><b>Scan:</b> Locates un-noded crossings between distinct features (respecting "
+                "optional Z/grade separation) in a temporary Crimson point error layer.</li>"
+                "<li><b>Fix It:</b> Splits both crossing lines into clean graph segments or trims "
+                "short overshoot tails before splitting.</li>"
+                "</ul>",
+            ),
+        ],
+        accent_color="#D90429",
+        badge_text="Crimson #D90429",
+        diagram_file="line_intersect.png",
+        diagram_width=270,
+    ),
     "cmbIntersectElevField": build_help_html(
         "Elevation / Grade Mode (Line Intersect)",
         "Dynamic ComboBox | Default: (None - 2D Planar Mode)",
@@ -582,6 +720,28 @@ PARAMETER_HELP_DOCS: dict[str, str] = {
         accent_color="#D90429",
         badge_text="Crimson #D90429",
     ),
+    "grpLineTouchInterior": build_help_html(
+        "2.3 Must Not Touch Interior",
+        "Line Topology Tool",
+        "A T-junction interior touch occurs when one line's endpoint terminates against the "
+        "middle of another continuous line without splitting that target line. Without a shared "
+        "node, network analysis treats the touching side branch as disconnected.",
+        [
+            (
+                "What This Tool Does:",
+                "<ul>"
+                "<li><b>Scan:</b> Flags endpoints touching the interior of another line within "
+                "snap tolerance in a temporary Cyan point error layer.</li>"
+                "<li><b>Fix It:</b> Splits each target line at the touching junction point so all "
+                "meeting segments connect at a proper topological node.</li>"
+                "</ul>",
+            ),
+        ],
+        accent_color="#00B4D8",
+        badge_text="Cyan #00B4D8",
+        diagram_file="line_touch_interior.png",
+        diagram_width=270,
+    ),
     "spinTouchInteriorTol": build_help_html(
         "Endpoint Snap Tolerance (m)",
         "DoubleSpinBox (0.00000 to 10.00000 m) | Default: 0.00010 m",
@@ -623,6 +783,28 @@ PARAMETER_HELP_DOCS: dict[str, str] = {
         [],
         accent_color="#00B4D8",
         badge_text="Cyan #00B4D8",
+    ),
+    "grpLineDangle": build_help_html(
+        "3.1 Must Not Have Dangles",
+        "Line Topology Tool",
+        "Dangles are disconnected line endpoints representing either undershoots (lines stopping "
+        "short of a target line) or overshoots (short stray tails extending past an intersection). "
+        "Resolving dangles closes network gaps and prepares clean connected line graphs.",
+        [
+            (
+                "What This Tool Does:",
+                "<ul>"
+                "<li><b>Scan:</b> Detects undershoots, overshoots, and optional dead ends (respecting "
+                "exempt AOI boundaries) in a temporary Purple point error layer.</li>"
+                "<li><b>Fix It:</b> Snaps undershoots onto nearby target lines, optionally splits "
+                "targets at snap junctions, and trims short overshoot tails.</li>"
+                "</ul>",
+            ),
+        ],
+        accent_color="#9B30FF",
+        badge_text="Purple #9B30FF",
+        diagram_file="line_dangle.png",
+        diagram_width=270,
     ),
     "cmbDangleMode": build_help_html(
         "Dangle Detection Mode",
@@ -785,9 +967,31 @@ PARAMETER_HELP_DOCS: dict[str, str] = {
         accent_color="#9B30FF",
         badge_text="Purple #9B30FF",
     ),
+    "grpLinePseudoNode": build_help_html(
+        "4.1 Must Not Have Pseudo Nodes",
+        "Line Topology Tool",
+        "A pseudo-node is an unnecessary split vertex where exactly two compatible line segments "
+        "meet end-to-end without any branching junction. Dissolving pseudo-nodes simplifies feature "
+        "counts and improves labeling continuity along continuous corridors.",
+        [
+            (
+                "What This Tool Does:",
+                "<ul>"
+                "<li><b>Scan:</b> Identifies unnecessary degree-2 pseudo-nodes between attribute-compatible "
+                "segments in a temporary Yellow point error layer.</li>"
+                "<li><b>Fix It:</b> Merges degree-2 line chains into continuous features while "
+                "preserving true junctions (degree &gt;= 3) and attribute boundaries.</li>"
+                "</ul>",
+            ),
+        ],
+        accent_color="#FFD700",
+        badge_text="Yellow #FFD700",
+        diagram_file="line_pseudo_node.png",
+        diagram_width=270,
+    ),
     "cmbPseudoAttrField": build_help_html(
         "Attribute Matching Mode (Pseudo-Nodes)",
-        "Dynamic ComboBox | Default: (All Non-ID Attributes)",
+        "Mode Selector + Multi-Field Checklist | Default: (All Non-ID Attributes)",
         "Controls attribute comparison before merging two lines meeting at a degree-2 pseudo-node.",
         [
             (
@@ -797,8 +1001,9 @@ PARAMETER_HELP_DOCS: dict[str, str] = {
                 "attributes match (preserves road name or class changes).</li>"
                 "<li><b>(Ignore Attributes - Merge All Degree-2):</b> Merges every degree-2 "
                 "pseudo-node regardless of attributes.</li>"
-                "<li><b>Specific Field Name:</b> Merges chains sharing identical values in the "
-                "selected column.</li>"
+                "<li><b>Select Specific Fields (1 or more)...:</b> Reveals a checkable field list "
+                "so you can select 1, 2, N, or all attribute fields (using Select All / Clear) "
+                "that must match across connected segments before merging.</li>"
                 "</ul>",
             ),
         ],
@@ -864,12 +1069,21 @@ class LineTopologyDialog(QtWidgets.QDialog, FORM_CLASS):
 
         self.setWindowFlag(Qt.WindowType.Window, True)
         self.setModal(False)
-        configure_split_dialog_layout(self.splitterParameters, self.tblSummary, self.progressBar)
+        populate_attr_match_mode_combo(
+            self.cmbPseudoAttrField, "(Ignore Attributes - Merge All Degree-2)"
+        )
+        self._configure_initial_layout()
         self._install_help_filters()
         self._connect_signals()
         self.refresh_layers()
+        self._update_pseudo_fields_visibility()
         self._update_elevation_tolerances()
         self._show_help_for("cmbInputLayer")
+
+    def _configure_initial_layout(self) -> None:
+        """Configure splitter proportions, help browser resources, and summary table."""
+        configure_help_browser_resources(self.txtParameterHelp)
+        configure_split_dialog_layout(self.splitterParameters, self.tblSummary, self.progressBar)
 
     def _install_help_filters(self) -> None:
         """Attach contextual help event filters to every interactive Line widget."""
@@ -882,13 +1096,19 @@ class LineTopologyDialog(QtWidgets.QDialog, FORM_CLASS):
             ("chkMergeConnectedFirst", self.chkMergeConnectedFirst),
             ("btnScanLineMultipart", self.btnScanLineMultipart),
             ("btnFixLineMultipart", self.btnFixLineMultipart),
+            ("grpLineMultipart", self.grpLineMultipart),
+            ("grpLineMultipart", self.btnHelpLineMultipart),
             ("spinSelfOverlapMinLen", self.spinSelfOverlapMinLen),
             ("btnScanLineSelfOverlap", self.btnScanLineSelfOverlap),
             ("btnFixLineSelfOverlap", self.btnFixLineSelfOverlap),
+            ("grpLineSelfOverlap", self.grpLineSelfOverlap),
+            ("grpLineSelfOverlap", self.btnHelpLineSelfOverlap),
             ("cmbSelfIntersectRule", self.cmbSelfIntersectRule),
             ("spinMaxLoopLen", self.spinMaxLoopLen),
             ("btnScanLineSelfIntersect", self.btnScanLineSelfIntersect),
             ("btnFixLineSelfIntersect", self.btnFixLineSelfIntersect),
+            ("grpLineSelfIntersect", self.grpLineSelfIntersect),
+            ("grpLineSelfIntersect", self.btnHelpLineSelfIntersect),
             ("spinMinCornerAngle", self.spinMinCornerAngle),
             ("spinMaxLegLen", self.spinMaxLegLen),
             ("chkIgnoreJunctions", self.chkIgnoreJunctions),
@@ -897,21 +1117,29 @@ class LineTopologyDialog(QtWidgets.QDialog, FORM_CLASS):
             ("spinSmoothSegments", self.spinSmoothSegments),
             ("btnScanLineSharpCorner", self.btnScanLineSharpCorner),
             ("btnFixLineSharpCorner", self.btnFixLineSharpCorner),
+            ("grpLineSharpCorner", self.grpLineSharpCorner),
+            ("grpLineSharpCorner", self.btnHelpLineSharpCorner),
             ("spinLineOverlapMinLen", self.spinLineOverlapMinLen),
             ("cmbOverlapElevField", self.cmbOverlapElevField),
             ("spinOverlapZTol", self.spinOverlapZTol),
             ("cmbLineOverlapRule", self.cmbLineOverlapRule),
             ("btnScanLineOverlap", self.btnScanLineOverlap),
             ("btnFixLineOverlap", self.btnFixLineOverlap),
+            ("grpLineOverlap", self.grpLineOverlap),
+            ("grpLineOverlap", self.btnHelpLineOverlap),
             ("cmbIntersectElevField", self.cmbIntersectElevField),
             ("spinIntersectZTol", self.spinIntersectZTol),
             ("cmbLineIntersectRule", self.cmbLineIntersectRule),
             ("spinMaxTrimLen", self.spinMaxTrimLen),
             ("btnScanLineIntersect", self.btnScanLineIntersect),
             ("btnFixLineIntersect", self.btnFixLineIntersect),
+            ("grpLineIntersect", self.grpLineIntersect),
+            ("grpLineIntersect", self.btnHelpLineIntersect),
             ("spinTouchInteriorTol", self.spinTouchInteriorTol),
             ("btnScanLineTouchInterior", self.btnScanLineTouchInterior),
             ("btnFixLineTouchInterior", self.btnFixLineTouchInterior),
+            ("grpLineTouchInterior", self.grpLineTouchInterior),
+            ("grpLineTouchInterior", self.btnHelpLineTouchInterior),
             ("cmbDangleMode", self.cmbDangleMode),
             ("spinMaxDangleDist", self.spinMaxDangleDist),
             ("spinMaxOvershootLen", self.spinMaxOvershootLen),
@@ -922,10 +1150,17 @@ class LineTopologyDialog(QtWidgets.QDialog, FORM_CLASS):
             ("chkTrimOvershoots", self.chkTrimOvershoots),
             ("btnScanLineDangle", self.btnScanLineDangle),
             ("btnFixLineDangle", self.btnFixLineDangle),
+            ("grpLineDangle", self.grpLineDangle),
+            ("grpLineDangle", self.btnHelpLineDangle),
             ("cmbPseudoAttrField", self.cmbPseudoAttrField),
+            ("cmbPseudoAttrField", self.lstPseudoAttrFields),
+            ("cmbPseudoAttrField", self.btnPseudoFieldsAll),
+            ("cmbPseudoAttrField", self.btnPseudoFieldsClear),
             ("spinPseudoSnapTol", self.spinPseudoSnapTol),
             ("btnScanLinePseudoNode", self.btnScanLinePseudoNode),
             ("btnFixLinePseudoNode", self.btnFixLinePseudoNode),
+            ("grpLinePseudoNode", self.grpLinePseudoNode),
+            ("grpLinePseudoNode", self.btnHelpLinePseudoNode),
         ]
         install_help_event_filters(
             self,
@@ -942,6 +1177,46 @@ class LineTopologyDialog(QtWidgets.QDialog, FORM_CLASS):
         self.cmbInputLayer.currentIndexChanged.connect(self._refresh_field_combos)
         self.cmbOverlapElevField.currentIndexChanged.connect(self._update_elevation_tolerances)
         self.cmbIntersectElevField.currentIndexChanged.connect(self._update_elevation_tolerances)
+        self.cmbPseudoAttrField.currentIndexChanged.connect(self._update_pseudo_fields_visibility)
+        self.lstPseudoAttrFields.itemChanged.connect(self._on_pseudo_field_item_changed)
+        self.btnPseudoFieldsAll.clicked.connect(
+            lambda _checked=False: set_all_checkable_fields(
+                self.lstPseudoAttrFields, True, self.lblPseudoFieldsCount
+            )
+        )
+        self.btnPseudoFieldsClear.clicked.connect(
+            lambda _checked=False: set_all_checkable_fields(
+                self.lstPseudoAttrFields, False, self.lblPseudoFieldsCount
+            )
+        )
+
+        self.btnHelpLineMultipart.clicked.connect(
+            lambda _checked=False: self._show_help_for("grpLineMultipart")
+        )
+        self.btnHelpLineSelfOverlap.clicked.connect(
+            lambda _checked=False: self._show_help_for("grpLineSelfOverlap")
+        )
+        self.btnHelpLineSelfIntersect.clicked.connect(
+            lambda _checked=False: self._show_help_for("grpLineSelfIntersect")
+        )
+        self.btnHelpLineSharpCorner.clicked.connect(
+            lambda _checked=False: self._show_help_for("grpLineSharpCorner")
+        )
+        self.btnHelpLineOverlap.clicked.connect(
+            lambda _checked=False: self._show_help_for("grpLineOverlap")
+        )
+        self.btnHelpLineIntersect.clicked.connect(
+            lambda _checked=False: self._show_help_for("grpLineIntersect")
+        )
+        self.btnHelpLineTouchInterior.clicked.connect(
+            lambda _checked=False: self._show_help_for("grpLineTouchInterior")
+        )
+        self.btnHelpLineDangle.clicked.connect(
+            lambda _checked=False: self._show_help_for("grpLineDangle")
+        )
+        self.btnHelpLinePseudoNode.clicked.connect(
+            lambda _checked=False: self._show_help_for("grpLinePseudoNode")
+        )
 
         self.btnScanLineMultipart.clicked.connect(self._on_scan_multipart)
         self.btnFixLineMultipart.clicked.connect(self._on_fix_multipart)
@@ -1064,25 +1339,22 @@ class LineTopologyDialog(QtWidgets.QDialog, FORM_CLASS):
         self._populate_elev_combo(self.cmbOverlapElevField, field_names)
         self._populate_elev_combo(self.cmbIntersectElevField, field_names)
 
-        prev_pseudo = self.cmbPseudoAttrField.currentData()
-        self.cmbPseudoAttrField.blockSignals(True)
-        try:
-            self.cmbPseudoAttrField.clear()
-            self.cmbPseudoAttrField.addItem("(All Non-ID Attributes)", ("all_non_id", ""))
-            self.cmbPseudoAttrField.addItem(
-                "(Ignore Attributes - Merge All Degree-2)",
-                ("ignore_attributes", ""),
-            )
-            for fname in field_names:
-                self.cmbPseudoAttrField.addItem(fname, ("field", fname))
-            if prev_pseudo is not None:
-                idx = self.cmbPseudoAttrField.findData(prev_pseudo)
-                if idx >= 0:
-                    self.cmbPseudoAttrField.setCurrentIndex(idx)
-        finally:
-            self.cmbPseudoAttrField.blockSignals(False)
-
+        populate_checkable_field_list(
+            self.lstPseudoAttrFields,
+            layer,
+            self.lblPseudoFieldsCount,
+        )
+        self._update_pseudo_fields_visibility()
         self._update_elevation_tolerances()
+
+    def _update_pseudo_fields_visibility(self) -> None:
+        """Show the multi-field checklist only when field-based matching is selected."""
+        is_field_mode = str(self.cmbPseudoAttrField.currentData() or "") == "field"
+        self.widgetPseudoAttrFields.setVisible(is_field_mode)
+
+    def _on_pseudo_field_item_changed(self, _item: QtWidgets.QListWidgetItem) -> None:
+        """Update the selected pseudo-node attribute fields summary label."""
+        update_checked_fields_label(self.lstPseudoAttrFields, self.lblPseudoFieldsCount)
 
     def _set_busy(self, busy: bool) -> None:
         """Enable or disable all Line action buttons during active execution."""
@@ -1242,12 +1514,18 @@ class LineTopologyDialog(QtWidgets.QDialog, FORM_CLASS):
         )
 
     def _build_pseudo_node_cfg(self) -> Any:
-        match_mode, match_field = self._read_mode_and_field(
-            self.cmbPseudoAttrField, "all_non_id"
+        match_mode = str(self.cmbPseudoAttrField.currentData() or "all_non_id")
+        valid, selected_fields = validate_attr_match_fields(
+            self,
+            match_mode,
+            self.lstPseudoAttrFields,
         )
+        if not valid:
+            return None
         return build_line_pseudo_node_config(
             match_mode=match_mode,
-            match_field=match_field,
+            match_field=selected_fields[0] if selected_fields else "",
+            match_fields=selected_fields,
             snap_tolerance_m=self.spinPseudoSnapTol.value(),
             selected_only=self.chkSelectedOnly.isChecked(),
             curve_chord_tol_m=self.spinCurveChordTol.value(),
@@ -1266,10 +1544,15 @@ class LineTopologyDialog(QtWidgets.QDialog, FORM_CLASS):
         if layer is None:
             return
 
-        self._set_busy(True)
+        busy_started = False
         try:
             ensure_core_available()
             config = config_factory()
+            if config is None:
+                return
+
+            self._set_busy(True)
+            busy_started = True
             self._append_log(
                 f"Starting Scan [{section_label}] ({error_type}) on '{layer.name()}'..."
             )
@@ -1321,7 +1604,8 @@ class LineTopologyDialog(QtWidgets.QDialog, FORM_CLASS):
             self._append_log(traceback.format_exc().rstrip())
             QtWidgets.QMessageBox.warning(self, f"Scan Failed - {section_label}", str(exc))
         finally:
-            self._set_busy(False)
+            if busy_started:
+                self._set_busy(False)
 
     def _execute_fix(
         self,
@@ -1336,10 +1620,15 @@ class LineTopologyDialog(QtWidgets.QDialog, FORM_CLASS):
             return
 
         recalc_attrs = self.chkRecalcAttrs.isChecked()
-        self._set_busy(True)
+        busy_started = False
         try:
             ensure_core_available()
             config = config_factory()
+            if config is None:
+                return
+
+            self._set_busy(True)
+            busy_started = True
             self._append_log(
                 f"Starting Fix It [{section_label}] ({error_type}) on '{layer.name()}' "
                 f"(recalc_attrs={recalc_attrs})..."
@@ -1394,7 +1683,8 @@ class LineTopologyDialog(QtWidgets.QDialog, FORM_CLASS):
             self._append_log(traceback.format_exc().rstrip())
             QtWidgets.QMessageBox.warning(self, f"Fix Failed - {section_label}", str(exc))
         finally:
-            self._set_busy(False)
+            if busy_started:
+                self._set_busy(False)
 
     def _on_scan_multipart(self) -> None:
         self._execute_scan(
