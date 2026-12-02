@@ -291,3 +291,26 @@ def test_pyqgis_point_selected_only_filtering(qgis_app: object) -> None:
     # Unselected duplicate cluster ("B") must remain untouched
     scan_all = scan_point_duplicates(layer, PointDuplicateConfig(selected_only=False))
     assert scan_all.error_count == 1
+
+
+def test_fix_point_multiparts_esri_shapefile_explodes_cleanly(tmp_path: Path) -> None:
+    """Verify MultiPoint explosion succeeds in-place on ESRI Shapefile sources."""
+    shp_path = tmp_path / "multipoints_shp.shp"
+    mp = MultiPoint([(680000.0, 9300000.0), (680015.0, 9300000.0), (680030.0, 9300000.0)])
+    sp = MultiPoint([(680100.0, 9300000.0)])
+    gdf = gpd.GeoDataFrame(
+        [
+            {"OID_TAG": 1, "NAME": "Cluster", "geometry": mp},
+            {"OID_TAG": 2, "NAME": "Single", "geometry": sp},
+        ],
+        crs="EPSG:32748",
+    )
+    gdf.to_file(shp_path, driver="ESRI Shapefile")
+
+    res = fix_point_multiparts(shp_path, PointMultipartConfig())
+    assert res.wrote_to_memory_layer is False
+    assert res.fixed_count == 1
+    assert res.features_before == 2
+    assert res.features_after == 4
+    assert res.remaining_errors == 0
+    assert scan_point_multiparts(shp_path, PointMultipartConfig()).error_count == 0

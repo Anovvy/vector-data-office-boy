@@ -20,11 +20,20 @@ from shapely.geometry import (
 )
 
 from vector_data_office_boy.core import (
+    GapConfig,
+    LinePseudoNodeConfig,
     LineSharpCornerConfig,
+    OverlapConfig,
     PointDuplicateConfig,
+    PointMultipartConfig,
+    SelfIntersectionConfig,
+    SliverConfig,
+    fix_line_pseudo_nodes,
     fix_line_sharp_corners,
     fix_overlaps,
     fix_point_duplicates,
+    fix_point_multiparts,
+    fix_ring_self_intersections,
     load_vector_source,
     restore_z,
     scan_overlaps,
@@ -318,3 +327,180 @@ def test_pyqgis_readonly_source_fallback_to_memory_layer(
         for lyr in list(project.mapLayersByName("stations_ro_Cleaned")):
             project.removeMapLayer(lyr.id())
         project.removeMapLayer(csv_layer.id())
+
+
+def test_polygon_configs_expose_selected_only_and_curve_chord_tol_m() -> None:
+    """Verify all 4 Polygon topology configs accept selected_only and curve_chord_tol_m."""
+    for cfg_cls in (SelfIntersectionConfig, OverlapConfig, GapConfig, SliverConfig):
+        cfg = cfg_cls(selected_only=True, curve_chord_tol_m=0.01)
+        assert cfg.selected_only is True
+        assert cfg.curve_chord_tol_m == pytest.approx(0.01)
+        with pytest.raises(ValueError):
+            cfg_cls(curve_chord_tol_m=0.0)
+
+
+def test_multilayer_filegdb_uri_edits_preserve_sibling_layers(tmp_path: Path) -> None:
+    """Verify FileGDB URI edits across Point/Line/Polygon layers keep sibling layers intact."""
+    drivers = pyogrio.list_drivers()
+    if "w" not in drivers.get("OpenFileGDB", ""):
+        pytest.skip("OpenFileGDB write support not available in this GDAL build.")
+
+    gdb_path = tmp_path / "multi.gdb"
+    pts_gdf = gpd.GeoDataFrame(
+        [
+            {"TAG": "A", "geometry": MultiPoint([(680000.0, 9300000.0), (680005.0, 9300000.0)])},
+            {"TAG": "B", "geometry": MultiPoint([(680020.0, 9300000.0)])},
+        ],
+        crs="EPSG:32748",
+    )
+    lines_gdf = gpd.GeoDataFrame(
+        [
+            {"ROAD": "R1", "geometry": LineString([(680000.0, 9300010.0), (680020.0, 9300010.0)])},
+            {"ROAD": "R1", "geometry": LineString([(680020.0, 9300010.0), (680040.0, 9300010.0)])},
+        ],
+        crs="EPSG:32748",
+    )
+    bowtie = Polygon(
+        [
+            (680100.0, 9300100.0),
+            (680120.0, 9300120.0),
+            (680120.0, 9300100.0),
+            (680100.0, 9300120.0),
+            (680100.0, 9300100.0),
+        ]
+    )
+    polys_gdf = gpd.GeoDataFrame(
+        [{"NAME": "Bowtie", "geometry": bowtie}],
+        crs="EPSG:32748",
+    )
+
+    pts_gdf.to_file(gdb_path, driver="OpenFileGDB", layer="pts")
+    lines_gdf.to_file(gdb_path, driver="OpenFileGDB", layer="lines")
+    polys_gdf.to_file(gdb_path, driver="OpenFileGDB", layer="polys")
+
+    res_pt = fix_point_multiparts(f"{gdb_path}|layername=pts", PointMultipartConfig())
+    assert res_pt.fixed_count == 1
+    assert res_pt.remaining_errors == 0
+    assert res_pt.wrote_to_memory_layer is False
+
+    res_ln = fix_line_pseudo_nodes(
+        f"{gdb_path}|layername=lines", LinePseudoNodeConfig(match_mode="ignore_attributes")
+    )
+    assert res_ln.fixed_count == 1
+    assert res_ln.remaining_errors == 0
+    assert res_ln.wrote_to_memory_layer is False
+
+    res_poly = fix_ring_self_intersections(
+        f"{gdb_path}|layername=polys", SelfIntersectionConfig()
+    )
+    assert res_poly.fixed_count == 1
+    assert res_poly.remaining_errors == 0
+    assert res_poly.wrote_to_memory_layer is False
+
+    layer_names = {str(name) for name, _ in pyogrio.list_layers(str(gdb_path))}
+    assert layer_names == {"pts", "lines", "polys"}
+    assert len(gpd.read_file(gdb_path, layer="pts")) == 3
+    assert len(gpd.read_file(gdb_path, layer="lines")) == 1
+    assert len(gpd.read_file(gdb_path, layer="polys")) >= 1
+
+
+@pytest.mark.skipif(not HAS_QGIS, reason="PyQGIS is not available in this Python environment.")
+def test_pyqgis_polygon_selected_only_and_nan_string_fallback_memory_layer(
+    qgis_app: object,
+    tmp_path: Path,
+) -> None:
+    """Verify Polygon selected_only filtering and NaN-leading string columns in fallback layers."""
+    _ = qgis_app
+    from qgis.core import QgsFeature, QgsField, QgsGeometry, QgsProject, QgsVectorLayer
+    from qgis.PyQt.QtCore import QMetaType
+
+    # 1. Polygon selected_only=True must repair only selected bow-tie features
+    poly_layer = QgsVectorLayer("Polygon?crs=EPSG:32748", "poly_sel", "memory")
+    pr = poly_layer.dataProvider()
+    pr.addAttributes([QgsField("NAME", QMetaType.Type.QString)])
+    poly_layer.updateFields()
+
+    wkt_bowtie_1 = (
+        "POLYGON ((680000 9300000, 680020 9300020, 680020 9300000, 680000 9300020, 680000 9300000))"
+    )
+    wkt_bowtie_2 = (
+        "POLYGON ((680100 9300000, 680120 9300020, 680120 9300000, 680100 9300020, 680100 9300000))"
+    )
+    f1 = QgsFeature(poly_layer.fields())
+    f1.setGeometry(QgsGeometry.fromWkt(wkt_bowtie_1))
+    f1.setAttributes(["Sel_Bowtie"])
+    f2 = QgsFeature(poly_layer.fields())
+    f2.setGeometry(QgsGeometry.fromWkt(wkt_bowtie_2))
+    f2.setAttributes(["Unsel_Bowtie"])
+    pr.addFeatures([f1, f2])
+    poly_layer.updateExtents()
+
+    fids = [feat.id() for feat in poly_layer.getFeatures()]
+    poly_layer.selectByIds([fids[0]])
+
+    res_sel = fix_ring_self_intersections(poly_layer, SelfIntersectionConfig(selected_only=True))
+    assert res_sel.fixed_count == 1
+    assert res_sel.wrote_to_memory_layer is False
+
+    # Confirm unselected bow-tie remains invalid/unfixed until scanned without selection filter
+    res_all = fix_ring_self_intersections(poly_layer, SelfIntersectionConfig(selected_only=False))
+    assert res_all.fixed_count >= 1
+    assert res_all.remaining_errors == 0
+
+    # 2. Read-only CSV Point source with early NaN/empty string column values followed by 'bus_stop'
+    csv_path = tmp_path / "nan_strings.csv"
+    csv_path.write_text(
+        "x,y,TAG\n"
+        "680000,9300000,\n"
+        "680000,9300000,\n"
+        "680050,9300000,bus_stop\n",
+        encoding="utf-8",
+    )
+    uri = f"file:///{csv_path.as_posix()}?type=csv&xField=x&yField=y&crs=EPSG:32748"
+    csv_layer = QgsVectorLayer(uri, "nan_pts_ro", "delimitedtext")
+    assert csv_layer.isValid()
+
+    project = QgsProject.instance()
+    project.addMapLayer(csv_layer)
+    try:
+        res_mem = fix_point_duplicates(csv_layer, PointDuplicateConfig())
+        assert res_mem.wrote_to_memory_layer is True
+        assert res_mem.fallback_layer_name == "nan_pts_ro_Cleaned"
+        assert res_mem.remaining_errors == 0
+        mem_layers = project.mapLayersByName("nan_pts_ro_Cleaned")
+        assert len(mem_layers) == 1
+        tag_vals = {feat["TAG"] for feat in mem_layers[0].getFeatures()}
+        assert "bus_stop" in tag_vals
+    finally:
+        for lyr in list(project.mapLayersByName("nan_pts_ro_Cleaned")):
+            project.removeMapLayer(lyr.id())
+        project.removeMapLayer(csv_layer.id())
+
+
+@pytest.mark.skipif(not HAS_QGIS, reason="PyQGIS is not available in this Python environment.")
+def test_pyqgis_pyogrio_io_preserves_ogr_nonlinear_curves_flag(
+    qgis_app: object,
+    tmp_path: Path,
+) -> None:
+    """Verify pyogrio/geopandas file I/O restores GDAL's OGR non-linear geometry flag."""
+    _ = qgis_app
+    from osgeo import ogr
+
+    ogr.SetNonLinearGeometriesEnabledFlag(True)
+    assert ogr.GetNonLinearGeometriesEnabledFlag() == 1
+
+    gpkg_path = tmp_path / "pts_curve_flag.gpkg"
+    gdf = gpd.GeoDataFrame(
+        [
+            {"TAG": "A", "geometry": Point(680000.0, 9300000.0)},
+            {"TAG": "A", "geometry": Point(680000.0, 9300000.0)},
+        ],
+        crs="EPSG:32748",
+    )
+    gdf.to_file(gpkg_path, driver="GPKG", layer="pts")
+    ogr.SetNonLinearGeometriesEnabledFlag(True)
+
+    res = fix_point_duplicates(gpkg_path, PointDuplicateConfig())
+    assert res.fixed_count == 1
+    assert res.remaining_errors == 0
+    assert ogr.GetNonLinearGeometriesEnabledFlag() == 1

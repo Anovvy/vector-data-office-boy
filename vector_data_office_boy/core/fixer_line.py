@@ -110,6 +110,7 @@ def _split_part_at_points(
     part: LineString,
     split_points: list[Point],
     snap_tol: float,
+    merge_closed_seam: bool = True,
 ) -> list[LineString]:
     if not split_points:
         return [part]
@@ -211,21 +212,41 @@ def _split_part_at_points(
         if seg_line.length > 1e-7:
             pieces.append(seg_line)
 
-    if closed and len(pieces) >= 2 and (0 not in split_vertices):
+    if closed and merge_closed_seam and len(pieces) >= 2 and (0 not in split_vertices):
         merged_seam = LineString([*list(pieces[-1].coords)[:-1], *list(pieces[0].coords)])
         pieces = [merged_seam, *pieces[1:-1]]
 
     return pieces if pieces else [part]
 
 
+def _has_connected_closed_seam(
+    idx: int,
+    geom: BaseGeometry,
+    tree: STRtree,
+    working: list[BaseGeometry],
+    tol: float,
+) -> bool:
+    for part in line_parts(geom):
+        coords = [(float(c[0]), float(c[1])) for c in part.coords]
+        if not is_closed_coords(coords):
+            continue
+        seam_pt = Point(coords[0][0], coords[0][1])
+        for cand_raw in tree.query(seam_pt.buffer(tol), predicate="intersects"):
+            cand = int(cand_raw)
+            if cand != idx and not working[cand].is_empty and float(seam_pt.distance(working[cand])) <= tol:
+                return True
+    return False
+
+
 def _split_geom_at_points(
     geom: BaseGeometry,
     split_points: list[Point],
     snap_tol: float = 1e-4,
+    merge_closed_seam: bool = True,
 ) -> list[LineString]:
     out: list[LineString] = []
     for part in line_parts(geom):
-        out.extend(_split_part_at_points(part, split_points, snap_tol))
+        out.extend(_split_part_at_points(part, split_points, snap_tol, merge_closed_seam))
     return out
 
 
@@ -586,15 +607,29 @@ def fix_line_sharp_corners(
             else:
                 repaired = part
                 accepted = False
-                for alpha in (1.0, 0.5, 0.25):
+                candidates = (
+                    (1.0, cfg.smooth_segments),
+                    (1.0, max(cfg.smooth_segments, 12)),
+                    (1.5, max(cfg.smooth_segments, 16)),
+                    (2.0, max(cfg.smooth_segments, 24)),
+                    (0.5, max(cfg.smooth_segments, 12)),
+                    (0.25, max(cfg.smooth_segments, 12)),
+                )
+                for alpha, segs in candidates:
                     cand = _apply_fillet_to_part(
                         part,
                         sharp_indices,
                         cfg.fillet_distance_m,
-                        cfg.smooth_segments,
+                        segs,
                         alpha,
                     )
-                    if cand.is_simple and cand.length > 0.0:
+                    if (
+                        cand.is_simple
+                        and cand.length > 0.0
+                        and not find_sharp_corners_in_part(
+                            cand, cfg, degree_map, ep_tree, all_endpoints
+                        )
+                    ):
                         repaired = cand
                         accepted = True
                         break
@@ -804,7 +839,9 @@ def fix_line_intersections(
     modified_flags = [False] * len(working)
     hits = [
         (i, j, pt)
-        for i, j, pt in find_pairwise_interior_intersections(working, snap_tolerance_m=0.0)
+        for i, j, pt in find_pairwise_interior_intersections(
+            working, snap_tolerance_m=0.0, mode="crossing_only"
+        )
         if not are_different_elevation(
             i,
             j,
@@ -820,13 +857,14 @@ def fix_line_intersections(
     split_map: dict[int, list[Point]] = {}
     fixed_count = 0
 
+    end_tol = 1e-4
     if cfg.fix_rule == "trim_short_tail":
         for i, j, pt in hits:
             trimmed_i, ok_i = _trim_tail_at_point(working[i], pt, cfg.max_trim_length_m)
             if ok_i:
                 working[i] = trimmed_i
                 modified_flags[i] = True
-                if not is_near_endpoint(pt, working[j], tol=1e-6):
+                if not is_near_endpoint(pt, working[j], tol=end_tol):
                     split_map.setdefault(j, []).append(pt)
                 fixed_count += 1
                 continue
@@ -834,28 +872,33 @@ def fix_line_intersections(
             if ok_j:
                 working[j] = trimmed_j
                 modified_flags[j] = True
-                if not is_near_endpoint(pt, working[i], tol=1e-6):
+                if not is_near_endpoint(pt, working[i], tol=end_tol):
                     split_map.setdefault(i, []).append(pt)
                 fixed_count += 1
     else:  # split_both
         for i, j, pt in hits:
             did_split = False
-            if not is_near_endpoint(pt, working[i], tol=1e-6):
+            if not is_near_endpoint(pt, working[i], tol=end_tol):
                 split_map.setdefault(i, []).append(pt)
                 did_split = True
-            if not is_near_endpoint(pt, working[j], tol=1e-6):
+            if not is_near_endpoint(pt, working[j], tol=end_tol):
                 split_map.setdefault(j, []).append(pt)
                 did_split = True
             if did_split:
                 fixed_count += 1
 
     new_features_metric: list[tuple[BaseGeometry, dict[str, Any]]] = []
-    for idx, pts in split_map.items():
-        parts = _split_geom_at_points(working[idx], pts, snap_tol=1e-5)
-        if len(parts) > 1:
-            _explode_parts_into_working(
-                idx, parts, working, modified_flags, loaded, new_features_metric
+    if split_map:
+        tree = STRtree(working)
+        for idx, pts in split_map.items():
+            merge_seam = not _has_connected_closed_seam(idx, working[idx], tree, working, end_tol)
+            parts = _split_geom_at_points(
+                working[idx], pts, snap_tol=1e-4, merge_closed_seam=merge_seam
             )
+            if len(parts) > 1:
+                _explode_parts_into_working(
+                    idx, parts, working, modified_flags, loaded, new_features_metric
+                )
 
     out_path, features_after, area_changed_m2 = commit_metric_geometries(
         loaded=loaded,
@@ -907,33 +950,56 @@ def fix_line_touch_interior(
 
     working: list[BaseGeometry] = [extract_linear(g) for g in orig_metric]
     modified_flags = [False] * len(working)
-    hits = find_pairwise_interior_intersections(
-        working, snap_tolerance_m=cfg.snap_tolerance_m
-    )
-
-    end_tol = max(float(cfg.snap_tolerance_m), 1e-6)
-    split_map: dict[int, list[Point]] = {}
+    new_features_metric: list[tuple[BaseGeometry, dict[str, Any]]] = []
+    end_tol = max(float(cfg.snap_tolerance_m), 1e-4)
+    snap_tol = max(float(cfg.snap_tolerance_m), 1e-4)
     fixed_count = 0
 
-    for i, j, pt in hits:
-        did_split = False
-        if not is_near_endpoint(pt, working[i], tol=end_tol):
-            split_map.setdefault(i, []).append(pt)
-            did_split = True
-        if not is_near_endpoint(pt, working[j], tol=end_tol):
-            split_map.setdefault(j, []).append(pt)
-            did_split = True
-        if did_split:
-            fixed_count += 1
+    for _pass in range(2):
+        combined = list(working) + [g for g, _ in new_features_metric]
+        hits = find_pairwise_interior_intersections(
+            combined, snap_tolerance_m=cfg.snap_tolerance_m, mode="touch_only"
+        )
+        if not hits:
+            break
 
-    new_features_metric: list[tuple[BaseGeometry, dict[str, Any]]] = []
-    snap_tol = max(float(cfg.snap_tolerance_m), 1e-6)
-    for idx, pts in split_map.items():
-        parts = _split_geom_at_points(working[idx], pts, snap_tol=snap_tol)
-        if len(parts) > 1 or snap_tol > 0.0:
-            _explode_parts_into_working(
-                idx, parts, working, modified_flags, loaded, new_features_metric
+        split_map: dict[int, list[Point]] = {}
+        pass_fixed = 0
+        for i, j, pt in hits:
+            did_split = False
+            if not is_near_endpoint(pt, combined[i], tol=end_tol):
+                split_map.setdefault(i, []).append(pt)
+                did_split = True
+            if not is_near_endpoint(pt, combined[j], tol=end_tol):
+                split_map.setdefault(j, []).append(pt)
+                did_split = True
+            if did_split:
+                pass_fixed += 1
+
+        if not split_map:
+            break
+        fixed_count += pass_fixed
+
+        tree = STRtree(combined)
+        n_orig = len(working)
+        extra_splits: list[tuple[BaseGeometry, dict[str, Any]]] = []
+        for idx, pts in split_map.items():
+            merge_seam = not _has_connected_closed_seam(idx, combined[idx], tree, combined, end_tol)
+            parts = _split_geom_at_points(
+                combined[idx], pts, snap_tol=snap_tol, merge_closed_seam=merge_seam
             )
+            if idx < n_orig:
+                if len(parts) > 1 or snap_tol > 0.0:
+                    _explode_parts_into_working(
+                        idx, parts, working, modified_flags, loaded, extra_splits
+                    )
+            else:
+                extra_idx = idx - n_orig
+                _geom_old, base_attrs = new_features_metric[extra_idx]
+                new_features_metric[extra_idx] = (parts[0], dict(base_attrs))
+                for extra_part in parts[1:]:
+                    extra_splits.append((extra_part, dict(base_attrs)))
+        new_features_metric.extend(extra_splits)
 
     out_path, features_after, area_changed_m2 = commit_metric_geometries(
         loaded=loaded,
@@ -1032,59 +1098,77 @@ def fix_line_dangles(
         )
 
     working: list[BaseGeometry] = [extract_linear(g) for g in orig_metric]
-    issues = detect_dangle_issues(working, cfg, ctx)
     modified_flags = [False] * len(working)
     target_splits: dict[int, list[Point]] = {}
     parts_by_feat: list[list[LineString]] = [line_parts(g) for g in working]
     fixed_count = 0
 
-    for issue in issues:
-        if issue.kind == "FREE_ENDPOINT" or issue.target_point is None:
-            continue
-        f_idx = issue.feat_idx
-        p_idx = issue.part_idx
-        if p_idx >= len(parts_by_feat[f_idx]):
-            continue
-        cur_part = parts_by_feat[f_idx][p_idx]
-
-        if issue.kind == "OVERSHOOT":
-            if not cfg.trim_overshoots:
+    for _pass in range(2):
+        issues = detect_dangle_issues(working, cfg, ctx)
+        undershoot_pairs = {
+            (iss.feat_idx, iss.target_idx)
+            for iss in issues
+            if iss.kind == "UNDERSHOOT" and iss.target_idx is not None
+        }
+        pass_changed = False
+        for issue in issues:
+            if issue.kind == "FREE_ENDPOINT" or issue.target_point is None:
                 continue
-            updated_part = _trim_overshoot_part(cur_part, issue.is_start, issue.target_point)
-            if not updated_part.equals_exact(cur_part, 1e-12):
-                parts_by_feat[f_idx][p_idx] = updated_part
-                modified_flags[f_idx] = True
-                fixed_count += 1
-                if (
-                    cfg.split_target_at_snap
-                    and issue.target_idx is not None
-                    and not is_near_endpoint(
-                        issue.target_point, working[issue.target_idx], tol=1e-6
-                    )
-                ):
-                    target_splits.setdefault(issue.target_idx, []).append(issue.target_point)
-        elif issue.kind == "UNDERSHOOT":
-            replace_ep = cfg.undershoot_fix_rule == "ray_extend" or issue.dist_m <= 0.1
-            updated_part = _extend_undershoot_part(
-                cur_part, issue.is_start, issue.target_point, replace_ep
-            )
-            if not updated_part.equals_exact(cur_part, 1e-12):
-                parts_by_feat[f_idx][p_idx] = updated_part
-                modified_flags[f_idx] = True
-                fixed_count += 1
-                if (
-                    cfg.split_target_at_snap
-                    and issue.target_idx is not None
-                    and not is_near_endpoint(
-                        issue.target_point, working[issue.target_idx], tol=1e-6
-                    )
-                ):
-                    target_splits.setdefault(issue.target_idx, []).append(issue.target_point)
+            f_idx = issue.feat_idx
+            p_idx = issue.part_idx
+            if p_idx >= len(parts_by_feat[f_idx]):
+                continue
+            cur_part = parts_by_feat[f_idx][p_idx]
 
-    for idx in range(len(working)):
-        if modified_flags[idx]:
-            parts = parts_by_feat[idx]
-            working[idx] = parts[0] if len(parts) == 1 else MultiLineString(parts)
+            if issue.kind == "OVERSHOOT":
+                if not cfg.trim_overshoots:
+                    continue
+                updated_part = _trim_overshoot_part(cur_part, issue.is_start, issue.target_point)
+                if not updated_part.equals_exact(cur_part, 1e-12):
+                    parts_by_feat[f_idx][p_idx] = updated_part
+                    modified_flags[f_idx] = True
+                    pass_changed = True
+                    fixed_count += 1
+                    if (
+                        cfg.split_target_at_snap
+                        and issue.target_idx is not None
+                        and not is_near_endpoint(
+                            issue.target_point, working[issue.target_idx], tol=1e-6
+                        )
+                    ):
+                        target_splits.setdefault(issue.target_idx, []).append(issue.target_point)
+            elif issue.kind == "UNDERSHOOT":
+                # Avoid reciprocal undershoots racing past each other into dual overshoots.
+                if (
+                    issue.target_idx is not None
+                    and (issue.target_idx, f_idx) in undershoot_pairs
+                    and f_idx > issue.target_idx
+                ):
+                    continue
+                replace_ep = cfg.undershoot_fix_rule == "ray_extend" or issue.dist_m <= 0.1
+                updated_part = _extend_undershoot_part(
+                    cur_part, issue.is_start, issue.target_point, replace_ep
+                )
+                if not updated_part.equals_exact(cur_part, 1e-12):
+                    parts_by_feat[f_idx][p_idx] = updated_part
+                    modified_flags[f_idx] = True
+                    pass_changed = True
+                    fixed_count += 1
+                    if (
+                        cfg.split_target_at_snap
+                        and issue.target_idx is not None
+                        and not is_near_endpoint(
+                            issue.target_point, working[issue.target_idx], tol=1e-6
+                        )
+                    ):
+                        target_splits.setdefault(issue.target_idx, []).append(issue.target_point)
+
+        if not pass_changed:
+            break
+        for idx in range(len(working)):
+            if modified_flags[idx]:
+                parts = parts_by_feat[idx]
+                working[idx] = parts[0] if len(parts) == 1 else MultiLineString(parts)
 
     new_features_metric: list[tuple[BaseGeometry, dict[str, Any]]] = []
     for t_idx, pts in target_splits.items():

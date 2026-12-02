@@ -235,7 +235,7 @@ def test_error_colors_and_layer_names_contract() -> None:
 
 
 def test_metadata_txt_required_keys() -> None:
-    """Verify metadata.txt adheres to QGIS Plugin Repository v1.1.0 specifications."""
+    """Verify metadata.txt adheres to QGIS Plugin Repository v1.1.1 specifications."""
     assert METADATA_PATH.is_file()
     parser = configparser.RawConfigParser()
     parser.optionxform = str
@@ -244,7 +244,7 @@ def test_metadata_txt_required_keys() -> None:
     general = dict(parser.items("general"))
 
     assert general["name"] == "Vector Data Office Boy"
-    assert general["version"] == "1.1.0"
+    assert general["version"] == "1.1.1"
     assert general["qgisMinimumVersion"] == "3.22"
     assert general["author"] == "Bayu Nabiil"
     assert general["email"] == "bayunabiil1365@gmail.com"
@@ -508,6 +508,22 @@ def test_pyqgis_all_dialogs_provider_menu_and_toolbar(qgis_app: object) -> None:
         alg_names = {alg.name() for alg in provider.algorithms()}
         assert len(alg_names) == 30
         assert alg_names == EXPECTED_ALGORITHM_NAMES
+
+        polygon_alg_names = {
+            "scan_self_intersections",
+            "fix_self_intersections",
+            "scan_overlaps",
+            "fix_overlaps",
+            "scan_gaps",
+            "fix_gaps",
+            "scan_slivers",
+            "fix_slivers",
+        }
+        for alg in provider.algorithms():
+            if alg.name() in polygon_alg_names:
+                param_names = {p.name() for p in alg.parameterDefinitions()}
+                assert "SELECTED_ONLY" in param_names, f"{alg.name()} missing SELECTED_ONLY"
+                assert "CURVE_CHORD_TOL_M" in param_names, f"{alg.name()} missing CURVE_CHORD_TOL_M"
 
         poly_dlg = OfficeBoyDialog(iface=None)
         pt_dlg = PointTopologyDialog(iface=None)

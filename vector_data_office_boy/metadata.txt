@@ -2,7 +2,7 @@
 name=Vector Data Office Boy
 qgisMinimumVersion=3.22
 description=Automated Point, Line, and Polygon topology auditing and geometry cleaning plugin for QGIS with 15 topology rules, True Curve support, and 30 Processing algorithms.
-version=1.1.0
+version=1.1.1
 author=Bayu Nabiil
 email=bayunabiil1365@gmail.com
 about=Vector Data Office Boy is an all-in-one topology auditing and automated geometry cleaning plugin for QGIS across Point, Line, and Polygon vector layers. It provides three dedicated non-modal dialogs (Point Topology with 2 tools, Line Topology with 9 tools across 4 sub-tabs, and Polygon Topology with 4 tools), interactive Help documentation with 15 visual topology diagrams, multi-field attribute matching, True Curve support for GeoPackage (.gpkg) and FileGDB (.gdb) datasets, automatic read-only fallback to temporary memory layers, and 30 QGIS Processing Toolbox algorithms. Diagnostic scans output color-coded temporary memory layers for visual inspection, while targeted fixes repair geometries cleanly in place.

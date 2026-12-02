@@ -26,7 +26,9 @@ from vector_data_office_boy.core.models import (
 )
 from vector_data_office_boy.core.overwrite_writer import (
     commit_metric_geometries,
+    fallback_layer_info,
     load_vector_source,
+    rescan_target_and_config,
 )
 
 
@@ -284,7 +286,11 @@ def fix_overlaps(
 ) -> FixResult:
     """Resolve contained, partial, and micro overlaps, then overwrite the source."""
     cfg = config or OverlapConfig()
-    loaded = load_vector_source(source)
+    loaded = load_vector_source(
+        source,
+        selected_only=cfg.selected_only,
+        curve_chord_tol_m=cfg.curve_chord_tol_m,
+    )
     ctx = build_metric_context(loaded.crs_wkt, loaded.geometries_2d)
     orig_metric = [ctx.to_metric(g) for g in loaded.geometries_2d]
     features_before = len(orig_metric)
@@ -296,13 +302,17 @@ def fix_overlaps(
         )
 
     working: list[BaseGeometry] = []
+    modified_flags: list[bool] = []
     for geom_m in orig_metric:
         if geom_m is None or geom_m.is_empty:
             working.append(Polygon())
+            modified_flags.append(False)
         elif geom_m.is_valid:
             working.append(extract_polygonal(geom_m))
+            modified_flags.append(False)
         else:
             working.append(safe_make_valid(geom_m))
+            modified_flags.append(True)
 
     initial_matching = _count_remaining_overlaps(
         working,
@@ -335,6 +345,7 @@ def fix_overlaps(
             i, j, gi, gj, loaded.fids, cfg.overlap_rule, contained_mode=True
         )
         _subtract_loser(working, winner_idx, loser_idx)
+        modified_flags[loser_idx] = True
         contained_resolved += 1
 
     # Pass 2: resolve partial and triple overlaps above threshold
@@ -364,13 +375,35 @@ def fix_overlaps(
             i, j, gi, gj, loaded.fids, cfg.overlap_rule, contained_mode=False
         )
         _subtract_loser(working, winner_idx, loser_idx)
+        modified_flags[loser_idx] = True
         partial_resolved += 1
 
     # Pass 3: precision coverage noding pass so zero overlaps > 0 remain
     remaining_pos = _count_remaining_overlaps(working, strict_positive_only=True)
     noding_applied = False
     if remaining_pos > 0:
+        pre_noding = list(working)
         working = _precision_coverage_noding(working, loaded.fids, cfg.overlap_rule)
+        if loaded.has_curves and loaded.qgs_geoms_orig:
+            from vector_data_office_boy.core.geom_backend import is_curved_qgs_geometry
+
+            noded_tree = STRtree(pre_noding)
+            for idx in range(len(working)):
+                if modified_flags[idx] or idx >= len(loaded.qgs_geoms_orig):
+                    continue
+                if not is_curved_qgs_geometry(loaded.qgs_geoms_orig[idx]):
+                    continue
+                g_pre = pre_noding[idx]
+                has_nbr = any(
+                    int(j) != idx and not pre_noding[int(j)].is_empty
+                    for j in noded_tree.query(g_pre, predicate="intersects")
+                )
+                if not has_nbr:
+                    working[idx] = g_pre
+
+        for idx in range(len(working)):
+            if not working[idx].equals_exact(pre_noding[idx], 1e-12):
+                modified_flags[idx] = True
         noding_applied = True
         remaining_pos = _count_remaining_overlaps(working, strict_positive_only=True)
         if remaining_pos > 0:
@@ -394,6 +427,7 @@ def fix_overlaps(
                             contained_mode=False,
                         )
                         _subtract_loser(working, winner_idx, loser_idx)
+                        modified_flags[loser_idx] = True
                         if loser_idx == i:
                             gi = working[i]
 
@@ -403,9 +437,12 @@ def fix_overlaps(
         orig_metric_geoms=orig_metric,
         fixed_metric_geoms=working,
         recalc_attributes=cfg.recalc_attributes,
+        modified_flags=modified_flags,
     )
 
-    rescan = scan_overlaps(source, cfg)
+    wrote_mem, fb_name = fallback_layer_info(loaded)
+    rescan_target, rescan_cfg = rescan_target_and_config(loaded, source, cfg)
+    rescan = scan_overlaps(rescan_target, rescan_cfg)
     fixed_count = (
         max(0, initial_matching - rescan.error_count)
         if initial_matching > 0
@@ -426,4 +463,6 @@ def fix_overlaps(
         area_changed_m2=area_changed_m2,
         output_path=out_path,
         logs=logs,
+        wrote_to_memory_layer=wrote_mem,
+        fallback_layer_name=fb_name,
     )

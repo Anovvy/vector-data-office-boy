@@ -332,8 +332,11 @@ class SelfIntersectionConfig:
     max_spike_arm_m: float = 5.0
     min_part_area_m2: float = 0.01
     recalc_attributes: bool = True
+    selected_only: bool = False
+    curve_chord_tol_m: float = 0.005
 
     def __post_init__(self) -> None:
+        _validate_common_options(self.curve_chord_tol_m)
         if self.max_spike_angle_deg <= 0.0 or self.max_spike_angle_deg >= 180.0:
             raise ValueError("max_spike_angle_deg must be between 0 and 180 degrees.")
         if self.max_spike_arm_m <= 0.0:
@@ -350,8 +353,11 @@ class OverlapConfig:
     min_overlap_area_m2: float = 0.0001
     include_micro_overlaps: bool = False
     recalc_attributes: bool = True
+    selected_only: bool = False
+    curve_chord_tol_m: float = 0.005
 
     def __post_init__(self) -> None:
+        _validate_common_options(self.curve_chord_tol_m)
         if self.overlap_rule not in VALID_OVERLAP_RULES:
             raise ValueError(
                 f"Unsupported overlap_rule '{self.overlap_rule}'. "
@@ -367,8 +373,11 @@ class GapConfig:
 
     merge_rule: str = "longest_shared_boundary"
     recalc_attributes: bool = True
+    selected_only: bool = False
+    curve_chord_tol_m: float = 0.005
 
     def __post_init__(self) -> None:
+        _validate_common_options(self.curve_chord_tol_m)
         if self.merge_rule not in VALID_GAP_MERGE_RULES:
             raise ValueError(
                 f"Unsupported gap merge_rule '{self.merge_rule}'. "
@@ -386,8 +395,11 @@ class SliverConfig:
     min_multipart_area_m2: float = 1.0
     merge_rule: str = "longest_shared_boundary"
     recalc_attributes: bool = True
+    selected_only: bool = False
+    curve_chord_tol_m: float = 0.005
 
     def __post_init__(self) -> None:
+        _validate_common_options(self.curve_chord_tol_m)
         if self.merge_rule not in VALID_SLIVER_MERGE_RULES:
             raise ValueError(
                 f"Unsupported sliver merge_rule '{self.merge_rule}'. "
@@ -605,6 +617,9 @@ class LineDangleConfig:
         if self.max_overshoot_len_m < 0.0:
             raise ValueError("max_overshoot_len_m cannot be negative.")
         _validate_choice(self.aoi_mode, VALID_AOI_MODES, "aoi_mode")
+        self.aoi_geometry_wkb = (
+            bytes(self.aoi_geometry_wkb) if self.aoi_geometry_wkb is not None else b""
+        )
         if self.aoi_edge_tol_m < 0.0:
             raise ValueError("aoi_edge_tol_m cannot be negative.")
         _validate_choice(

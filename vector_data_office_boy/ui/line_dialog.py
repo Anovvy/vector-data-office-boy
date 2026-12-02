@@ -546,11 +546,13 @@ PARAMETER_HELP_DOCS: dict[str, str] = {
                 "Modes:",
                 "<ul>"
                 "<li><b>(None - 2D Planar Mode):</b> Treats all overlapping lines as conflicts.</li>"
-                "<li><b>(Use 3D Geometry Z-Coordinate):</b> Ignores overlaps whose Z difference "
-                "exceeds <b>Elevation / Z Tolerance</b>.</li>"
-                "<li><b>Attribute Field:</b> Compares numeric elevation/level fields using Z "
-                "tolerance, or requires exact string match (e.g., <code>LAYER</code> / "
-                "<code>Z_ORDER</code>).</li>"
+                "<li><b>(Use 3D Geometry Z-Coordinate):</b> Ignores overlaps whose 3D Z difference "
+                "exceeds <b>Elevation / Z Tolerance (m)</b>.</li>"
+                "<li><b>Attribute Field:</b> Compares normalized field values for discrete equality "
+                "(e.g., OSM <code>level</code> values <code>0</code>, <code>1</code>, "
+                "<code>-1</code>, <code>2</code> or string labels like <code>LAYER</code> / "
+                "<code>Z_ORDER</code>). Different non-empty levels are exempt regardless of "
+                "<b>Elevation / Z Tolerance (m)</b>.</li>"
                 "</ul>",
             ),
         ],
@@ -560,7 +562,8 @@ PARAMETER_HELP_DOCS: dict[str, str] = {
     "spinOverlapZTol": build_help_html(
         "Elevation / Z Tolerance (m)",
         "DoubleSpinBox (0.00 to 1000.00 m) | Default: 2.00 m",
-        "Minimum vertical difference (in meters) needed to treat two overlapping lines as "
+        "Minimum 3D vertical Z-coordinate difference (in meters) used in "
+        "<b>3D Geometry Z-Coordinate</b> mode to treat two overlapping lines as "
         "separate levels (like a bridge over a road) instead of a conflict.",
         [
             (
@@ -611,15 +614,15 @@ PARAMETER_HELP_DOCS: dict[str, str] = {
     "grpLineIntersect": build_help_html(
         "2.2 Must Not Intersect",
         "Line Topology Tool",
-        "An un-noded intersection occurs when two lines cross through each other without sharing "
-        "a topological vertex or endpoint split. Planar networks require splitting crossings (unless "
-        "grade-separated by bridges or tunnels) so traffic and flow can transfer cleanly.",
+        "An un-noded intersection occurs when two lines cross through each other's interiors without "
+        "sharing a topological vertex or endpoint split. Endpoint-to-interior T-junction touches are "
+        "handled separately by <b>2.3 Must Not Touch Interior</b>.",
         [
             (
                 "What This Tool Does:",
                 "<ul>"
-                "<li><b>Scan:</b> Locates un-noded crossings between distinct features (respecting "
-                "optional Z/grade separation) in a temporary Crimson point error layer.</li>"
+                "<li><b>Scan:</b> Locates un-noded interior-to-interior crossings between distinct features "
+                "(respecting optional Z/grade separation) in a temporary Crimson point error layer.</li>"
                 "<li><b>Fix It:</b> Splits both crossing lines into clean graph segments or trims "
                 "short overshoot tails before splitting.</li>"
                 "</ul>",
@@ -634,15 +637,30 @@ PARAMETER_HELP_DOCS: dict[str, str] = {
         "Elevation / Grade Mode (Line Intersect)",
         "Dynamic ComboBox | Default: (None - 2D Planar Mode)",
         "Exempts true grade-separated crossings (such as overpasses/underpasses) from planar "
-        "intersection splitting when Z coordinates or elevation fields differ beyond tolerance.",
-        [],
+        "intersection splitting.",
+        [
+            (
+                "Modes:",
+                "<ul>"
+                "<li><b>(None - 2D Planar Mode):</b> Treats all interior crossings as conflicts.</li>"
+                "<li><b>(Use 3D Geometry Z-Coordinate):</b> Ignores crossings whose 3D Z difference "
+                "exceeds <b>Elevation / Z Tolerance (m)</b>.</li>"
+                "<li><b>Attribute Field:</b> Compares normalized field values for discrete equality "
+                "(e.g., OSM <code>level</code> values <code>0</code>, <code>1</code>, "
+                "<code>-1</code>, <code>2</code> or string labels like <code>LAYER</code> / "
+                "<code>Z_ORDER</code>). Different non-empty levels are exempt regardless of "
+                "<b>Elevation / Z Tolerance (m)</b>.</li>"
+                "</ul>",
+            ),
+        ],
         accent_color="#D90429",
         badge_text="Crimson #D90429",
     ),
     "spinIntersectZTol": build_help_html(
         "Elevation / Z Tolerance (m)",
         "DoubleSpinBox (0.00 to 1000.00 m) | Default: 2.00 m",
-        "Minimum vertical clearance (in meters) between two crossing lines for them to be treated "
+        "Minimum 3D vertical Z-coordinate clearance (in meters) used in "
+        "<b>3D Geometry Z-Coordinate</b> mode to treat two crossing lines "
         "as a bridge/tunnel crossing instead of an intersection error.",
         [
             (
@@ -724,14 +742,14 @@ PARAMETER_HELP_DOCS: dict[str, str] = {
         "2.3 Must Not Touch Interior",
         "Line Topology Tool",
         "A T-junction interior touch occurs when one line's endpoint terminates against the "
-        "middle of another continuous line without splitting that target line. Without a shared "
-        "node, network analysis treats the touching side branch as disconnected.",
+        "interior of another continuous line without splitting that target line. Interior-to-interior "
+        "crossings are handled separately by <b>2.2 Must Not Intersect</b>.",
         [
             (
                 "What This Tool Does:",
                 "<ul>"
-                "<li><b>Scan:</b> Flags endpoints touching the interior of another line within "
-                "snap tolerance in a temporary Cyan point error layer.</li>"
+                "<li><b>Scan:</b> Flags endpoints touching the interior of another line (excluding "
+                "interior-to-interior crossings) within snap tolerance in a temporary Cyan point error layer.</li>"
                 "<li><b>Fix It:</b> Splits each target line at the touching junction point so all "
                 "meeting segments connect at a proper topological node.</li>"
                 "</ul>",

@@ -236,8 +236,6 @@ def are_different_elevation(
         norm_b = normalize_attr_value(raw_b)
         if norm_a == "" or norm_b == "":
             return False
-        if isinstance(norm_a, tuple) and norm_a[0] == "num" and isinstance(norm_b, tuple) and norm_b[0] == "num":
-            return abs(float(norm_a[1]) - float(norm_b[1])) > float(z_tolerance_m)
         return norm_a != norm_b
 
     # elevation_mode == "z_coord"
@@ -754,16 +752,19 @@ def scan_line_overlaps(
 def find_pairwise_interior_intersections(
     working: list[BaseGeometry],
     snap_tolerance_m: float = 0.0,
+    mode: str = "all",
+    endpoint_tol_m: float = 1e-4,
 ) -> list[tuple[int, int, Point]]:
-    """Find pairwise 0D interior crossing or T-junction touch points."""
+    """Find pairwise 0D interior crossing and/or T-junction touch points."""
     tree = STRtree(working)
     hits: list[tuple[int, int, Point]] = []
     pad = max(float(snap_tolerance_m), 0.0)
+    ep_tol = max(float(endpoint_tol_m), 1e-7)
 
     for i, gi in enumerate(working):
         if gi.is_empty:
             continue
-        query_geom = gi.buffer(pad) if pad > 0.0 else gi
+        query_geom = gi.buffer(pad) if pad > 0.0 and mode != "crossing_only" else gi
         candidates = sorted(
             int(j) for j in tree.query(query_geom, predicate="intersects") if int(j) > i
         )
@@ -776,20 +777,28 @@ def find_pairwise_interior_intersections(
             pair_pts: list[Point] = []
 
             for pt in _extract_intersection_points(gi.intersection(gj)):
-                in_ei = any(float(pt.distance(ep)) <= 1e-7 for ep in ends_i)
-                in_ej = any(float(pt.distance(ep)) <= 1e-7 for ep in ends_j)
-                if not (in_ei and in_ej):
+                in_ei = any(float(pt.distance(ep)) <= ep_tol for ep in ends_i)
+                in_ej = any(float(pt.distance(ep)) <= ep_tol for ep in ends_j)
+                if in_ei and in_ej:
+                    continue
+                if mode == "crossing_only":
+                    if not in_ei and not in_ej:
+                        pair_pts.append(pt)
+                elif mode == "touch_only":
+                    if in_ei != in_ej:
+                        pair_pts.append(pt)
+                else:
                     pair_pts.append(pt)
 
-            if pad > 0.0:
+            if pad > 0.0 and mode != "crossing_only":
                 for ep in ends_i:
-                    if 1e-7 < float(ep.distance(gj)) <= pad and not any(
-                        float(ep.distance(ej)) <= pad for ej in ends_j
+                    if ep_tol < float(ep.distance(gj)) <= pad and not any(
+                        float(ep.distance(ej)) <= max(pad, ep_tol) for ej in ends_j
                     ):
                         pair_pts.append(ep)
                 for ep in ends_j:
-                    if 1e-7 < float(ep.distance(gi)) <= pad and not any(
-                        float(ep.distance(ei)) <= pad for ei in ends_i
+                    if ep_tol < float(ep.distance(gi)) <= pad and not any(
+                        float(ep.distance(ei)) <= max(pad, ep_tol) for ei in ends_i
                     ):
                         pair_pts.append(ep)
 
@@ -802,7 +811,7 @@ def scan_line_intersections(
     source: str | Path | Any,
     config: LineIntersectConfig | None = None,
 ) -> ScanResult:
-    """Detect pairwise interior line intersections excluding shared endpoints and overpasses."""
+    """Detect pairwise interior line intersections excluding shared endpoints, T-touches, and overpasses."""
     cfg = config or LineIntersectConfig()
     loaded, ctx, metric_geoms, oid_refs, curved_count = prepare_metric_features(
         source,
@@ -818,7 +827,9 @@ def scan_line_intersections(
     working = [extract_linear(g) for g in metric_geoms]
     records: list[TopologyErrorRecord] = []
 
-    for i, j, pt in find_pairwise_interior_intersections(working, snap_tolerance_m=0.0):
+    for i, j, pt in find_pairwise_interior_intersections(
+        working, snap_tolerance_m=0.0, mode="crossing_only"
+    ):
         if are_different_elevation(
             i,
             j,
@@ -873,7 +884,7 @@ def scan_line_touch_interior(
     records: list[TopologyErrorRecord] = []
 
     for i, j, pt in find_pairwise_interior_intersections(
-        working, snap_tolerance_m=cfg.snap_tolerance_m
+        working, snap_tolerance_m=cfg.snap_tolerance_m, mode="touch_only"
     ):
         records.append(
             make_line_record(
@@ -928,7 +939,10 @@ def _resolve_aoi_boundary_metric(
     # aoi_mode == "layer"
     if not cfg.aoi_geometry_wkb:
         return None
-    aoi_geom = shapely.from_wkb(cfg.aoi_geometry_wkb)
+    raw_wkb = bytes(cfg.aoi_geometry_wkb)
+    if not raw_wkb:
+        return None
+    aoi_geom = shapely.from_wkb(raw_wkb)
     if aoi_geom is None or aoi_geom.is_empty:
         return None
     aoi_crs = (cfg.aoi_crs_wkt or "").strip()
