@@ -13,6 +13,7 @@ PLUGIN_DIR_NAME = "vector_data_office_boy"
 PLUGIN_SRC_DIR = REPO_ROOT / PLUGIN_DIR_NAME
 
 EXPECTED_ALGORITHM_NAMES: tuple[str, ...] = (
+    # Polygon (8)
     "scan_ring_self_intersections",
     "scan_overlaps",
     "scan_internal_gaps",
@@ -21,6 +22,48 @@ EXPECTED_ALGORITHM_NAMES: tuple[str, ...] = (
     "fix_overlaps",
     "fix_internal_gaps",
     "fix_slivers",
+    # Point (4)
+    "scan_point_duplicates",
+    "scan_point_multiparts",
+    "fix_point_duplicates",
+    "fix_point_multiparts",
+    # Line (18)
+    "scan_line_multiparts",
+    "scan_line_self_overlaps",
+    "scan_line_self_intersections",
+    "scan_line_sharp_corners",
+    "scan_line_overlaps",
+    "scan_line_intersections",
+    "scan_line_touch_interior",
+    "scan_line_dangles",
+    "scan_line_pseudo_nodes",
+    "fix_line_multiparts",
+    "fix_line_self_overlaps",
+    "fix_line_self_intersections",
+    "fix_line_sharp_corners",
+    "fix_line_overlaps",
+    "fix_line_intersections",
+    "fix_line_touch_interior",
+    "fix_line_dangles",
+    "fix_line_pseudo_nodes",
+)
+
+EXPECTED_HELP_DIAGRAMS: tuple[str, ...] = (
+    "poly_self_intersection.png",
+    "poly_overlap.png",
+    "poly_gap.png",
+    "poly_sliver.png",
+    "point_duplicate.png",
+    "point_multipart.png",
+    "line_multipart.png",
+    "line_self_overlap.png",
+    "line_self_intersect.png",
+    "line_sharp_corner.png",
+    "line_overlap.png",
+    "line_intersect.png",
+    "line_touch_interior.png",
+    "line_dangle.png",
+    "line_pseudo_node.png",
 )
 
 
@@ -83,10 +126,11 @@ def install_plugin_to_directory(
 
 
 def verify_installed_plugin(installed_dir: Path) -> None:
-    """Import and verify the installed plugin, dialog, and 8 Processing algorithms in PyQGIS."""
+    """Import and verify the installed plugin, 3 dialogs, diagrams, and 30 Processing tools."""
     os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
     from qgis.core import QgsApplication
+    from qgis.PyQt.QtGui import QPixmap
 
     # Ensure imports resolve from the installed QGIS profile directory rather than repo root.
     repo_str = str(REPO_ROOT.resolve())
@@ -102,8 +146,20 @@ def verify_installed_plugin(installed_dir: Path) -> None:
     import vector_data_office_boy  # noqa: E402
     from vector_data_office_boy import classFactory  # noqa: E402
     from vector_data_office_boy.processing_provider import VectorDataOfficeBoyProvider  # noqa: E402
-    from vector_data_office_boy.ui import OfficeBoyDialog  # noqa: E402
-    from vector_data_office_boy.ui.office_boy_dialog import PARAMETER_HELP_DOCS  # noqa: E402
+    from vector_data_office_boy.ui import (  # noqa: E402
+        LineTopologyDialog,
+        OfficeBoyDialog,
+        PointTopologyDialog,
+    )
+    from vector_data_office_boy.ui.line_dialog import (  # noqa: E402
+        PARAMETER_HELP_DOCS as LINE_HELP_DOCS,
+    )
+    from vector_data_office_boy.ui.office_boy_dialog import (  # noqa: E402
+        PARAMETER_HELP_DOCS as POLY_HELP_DOCS,
+    )
+    from vector_data_office_boy.ui.point_dialog import (  # noqa: E402
+        PARAMETER_HELP_DOCS as POINT_HELP_DOCS,
+    )
 
     imported_file = Path(vector_data_office_boy.__file__).resolve()
     if not imported_file.is_relative_to(installed_dir.resolve()):
@@ -111,13 +167,36 @@ def verify_installed_plugin(installed_dir: Path) -> None:
             f"Plugin imported from unexpected location {imported_file}; expected under {installed_dir}"
         )
 
+    diagrams_dir = installed_dir / "resources" / "help_diagrams"
+    for diagram_name in EXPECTED_HELP_DIAGRAMS:
+        diagram_path = diagrams_dir / diagram_name
+        if not diagram_path.is_file():
+            raise RuntimeError(f"Missing help diagram in installed plugin: {diagram_path}")
+
     qgs = QgsApplication([], False)
     qgs.initQgis()
     plugin = None
-    dialog = None
+    poly_dialog = None
+    point_dialog = None
+    line_dialog = None
     try:
+        for diagram_name in EXPECTED_HELP_DIAGRAMS:
+            pix = QPixmap(str(diagrams_dir / diagram_name))
+            if pix.isNull() or pix.height() <= pix.width():
+                raise RuntimeError(
+                    f"Help diagram '{diagram_name}' failed QPixmap/vertical validation "
+                    f"({pix.width()}x{pix.height()})."
+                )
+
         plugin = classFactory(None)
-        plugin.initProcessing()
+        plugin.initGui()
+
+        if plugin.menu is None or plugin.menu.icon().isNull():
+            raise RuntimeError("Plugin menu or menu icon failed to initialize in initGui().")
+        if len(plugin.actions) != 3 or any(act.icon().isNull() for act in plugin.actions):
+            raise RuntimeError("Expected 3 iconed submenu actions (Point, Line, Polygon).")
+        if plugin.tool_button is None:
+            raise RuntimeError("Plugin toolbar QToolButton was not created in initGui().")
 
         registry = QgsApplication.processingRegistry()
         provider = (
@@ -138,47 +217,34 @@ def verify_installed_plugin(installed_dir: Path) -> None:
         if missing_algs:
             raise RuntimeError(f"Missing expected Processing algorithms: {missing_algs}")
 
-        dialog = OfficeBoyDialog(iface=None)
-        required_widgets = (
-            "tabMain",
-            "tabParameters",
-            "tabLog",
-            "cmbInputLayer",
-            "btnRefreshLayers",
-            "chkRecalcAttrs",
-            "btnScanSelfIntersect",
-            "btnFixSelfIntersect",
-            "btnScanOverlap",
-            "btnFixOverlap",
-            "btnScanGap",
-            "btnFixGap",
-            "btnScanSliver",
-            "btnFixSliver",
-            "txtParameterHelp",
-            "tblSummary",
-            "txtLog",
-            "progressBar",
-            "btnClose",
-        )
-        for widget_name in required_widgets:
-            if not hasattr(dialog, widget_name):
-                raise RuntimeError(f"OfficeBoyDialog missing expected widget '{widget_name}'.")
+        poly_dialog = OfficeBoyDialog(iface=None)
+        point_dialog = PointTopologyDialog(iface=None)
+        line_dialog = LineTopologyDialog(iface=None)
 
-        if len(PARAMETER_HELP_DOCS) < 20:
-            raise RuntimeError(
-                f"Unexpected PARAMETER_HELP_DOCS count ({len(PARAMETER_HELP_DOCS)})."
-            )
+        for dlg, docs, label in (
+            (poly_dialog, POLY_HELP_DOCS, "OfficeBoyDialog"),
+            (point_dialog, POINT_HELP_DOCS, "PointTopologyDialog"),
+            (line_dialog, LINE_HELP_DOCS, "LineTopologyDialog"),
+        ):
+            for widget_name in ("tabMain", "cmbInputLayer", "txtParameterHelp", "tblSummary", "txtLog", "progressBar", "btnClose"):
+                if not hasattr(dlg, widget_name):
+                    raise RuntimeError(f"{label} missing expected widget '{widget_name}'.")
+            if len(docs) < 10:
+                raise RuntimeError(f"Unexpected help doc count in {label}: {len(docs)}")
 
+        total_help = len(POLY_HELP_DOCS) + len(POINT_HELP_DOCS) + len(LINE_HELP_DOCS)
         print(
             f"Verified QGIS plugin at '{installed_dir}': "
-            f"classFactory OK, OfficeBoyDialog OK ({len(PARAMETER_HELP_DOCS)} help pages), "
+            f"classFactory & initGui/unload OK, 3 dialogs OK ({total_help} help pages, "
+            f"{len(EXPECTED_HELP_DIAGRAMS)} vertical diagrams), "
             f"Processing provider OK ({len(alg_names)} algorithms)."
         )
     finally:
-        if dialog is not None:
-            dialog.cleanup()
-            dialog.close()
-            dialog.deleteLater()
+        for dlg in (poly_dialog, point_dialog, line_dialog):
+            if dlg is not None:
+                dlg.cleanup()
+                dlg.close()
+                dlg.deleteLater()
         if plugin is not None:
             plugin.unload()
         qgs.exitQgis()

@@ -1,16 +1,16 @@
 [general]
 name=Vector Data Office Boy
 qgisMinimumVersion=3.22
-description=Vector Data Office Boy can perform topology audits and automatic polygon geometry cleaning, thereby drastically reducing the amount of manual vertex editing required for spatial planning maps (RTRW) and land cover maps.
-version=1.0.3
+description=Automated Point, Line, and Polygon topology auditing and geometry cleaning plugin for QGIS with 15 topology rules, True Curve support, and 30 Processing algorithms.
+version=1.1.0
 author=Bayu Nabiil
 email=bayunabiil1365@gmail.com
-about=Vector Data Office Boy is an all-in-one topology auditing and automated geometry cleaning plugin for QGIS. Built for GIS analysts, urban planners, and spatial data engineers working with spatial planning (RTRW) and land cover datasets, it detects and repairs four critical polygon topology errors from a single unified dialog: (1) Ring Self-Intersections, (2) Overlapping Polygons, (3) Internal Gaps between polygons (strictly preserving outer dataset boundaries), and (4) Sliver Polygons. Diagnostic scans output separate color-coded temporary memory layers (Orange, Red, Purple, Yellow) for immediate visual inspection, while targeted fixes repair geometries and overwrite the source dataset directly in place.
-tracker=https://github.com/Anovvy/vektor-data-office-boy/issues
-repository=https://github.com/Anovvy/vektor-data-office-boy
-homepage=https://github.com/Anovvy/vektor-data-office-boy
+about=Vector Data Office Boy is an all-in-one topology auditing and automated geometry cleaning plugin for QGIS across Point, Line, and Polygon vector layers. It provides three dedicated non-modal dialogs (Point Topology with 2 tools, Line Topology with 9 tools across 4 sub-tabs, and Polygon Topology with 4 tools), interactive Help documentation with 15 visual topology diagrams, multi-field attribute matching, True Curve support for GeoPackage (.gpkg) and FileGDB (.gdb) datasets, automatic read-only fallback to temporary memory layers, and 30 QGIS Processing Toolbox algorithms. Diagnostic scans output color-coded temporary memory layers for visual inspection, while targeted fixes repair geometries cleanly in place.
+tracker=https://github.com/Anovvy/vector-data-office-boy/issues
+repository=https://github.com/Anovvy/vector-data-office-boy
+homepage=https://github.com/Anovvy/vector-data-office-boy
 license=GPL-2.0-or-later
-tags=topology,geometry,cleaning,validation,sliver,overlap,gap,rtrw
+tags=topology,geometry,cleaning,validation,point,line,polygon,sliver,overlap,gap,dangle,pseudo-node,curves
 category=Vector
 icon=resources/icon.png
 experimental=False
