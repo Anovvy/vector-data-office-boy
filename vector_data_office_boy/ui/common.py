@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import html
+from pathlib import Path
 from typing import Any
 
 from qgis.core import QgsProject, QgsVectorLayer, QgsWkbTypes
@@ -65,6 +66,14 @@ _HELP_CSS = """
     font-style: italic;
     opacity: 0.92;
   }
+  .diagram-box {
+    background-color: #ffffff;
+    border: 1px solid #d0d7de;
+    border-radius: 6px;
+    padding: 8px;
+    margin: 10px 0 8px 0;
+    text-align: center;
+  }
 </style>
 """
 
@@ -77,12 +86,21 @@ def build_help_html(
     *,
     accent_color: str = "#3c78b5",
     badge_text: str = "",
+    diagram_file: str = "",
+    diagram_width: int = 320,
 ) -> str:
     """Format a QGIS Processing-style HTML help page."""
     badge_html = (
         f'<span class="badge" style="background-color:{accent_color};">'
         f"{html.escape(badge_text)}</span> "
         if badge_text
+        else ""
+    )
+    diagram_html = (
+        f'<div class="diagram-box">'
+        f'<img src="{html.escape(diagram_file)}" width="{int(diagram_width)}" '
+        f'alt="Topology diagram"/></div>'
+        if diagram_file
         else ""
     )
     sections_html = "".join(
@@ -97,9 +115,16 @@ def build_help_html(
         f"</div>"
         f'<div class="section-heading">Function:</div>'
         f"<div>{function_text}</div>"
+        f"{diagram_html}"
         f"{sections_html}"
         f"</body></html>"
     )
+
+
+def configure_help_browser_resources(help_browser: QtWidgets.QTextBrowser) -> None:
+    """Register help diagram directory as a search path on QTextBrowser."""
+    diagrams_dir = Path(__file__).resolve().parent.parent / "resources" / "help_diagrams"
+    help_browser.setSearchPaths([str(diagrams_dir)])
 
 
 def is_plugin_error_layer(layer: QgsVectorLayer) -> bool:

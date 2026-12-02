@@ -28,6 +28,7 @@ from vector_data_office_boy.processing_provider.core_bridge import (
 )
 from vector_data_office_boy.ui.common import (
     build_help_html,
+    configure_help_browser_resources,
     configure_split_dialog_layout,
     get_validated_layer,
     install_help_event_filters,
@@ -124,6 +125,8 @@ PARAMETER_HELP_DOCS: dict[str, str] = {
         ],
         accent_color="#FF2400",
         badge_text="Red #FF2400",
+        diagram_file="point_duplicate.png",
+        diagram_width=320,
     ),
     "cmbAttrMatchField": build_help_html(
         "Attribute Matching Mode",
@@ -150,6 +153,8 @@ PARAMETER_HELP_DOCS: dict[str, str] = {
         ],
         accent_color="#FF2400",
         badge_text="Red #FF2400",
+        diagram_file="point_duplicate.png",
+        diagram_width=320,
     ),
     "cmbDuplicateFixRule": build_help_html(
         "Duplicate Point Resolution Rule",
@@ -174,6 +179,8 @@ PARAMETER_HELP_DOCS: dict[str, str] = {
         ],
         accent_color="#FF2400",
         badge_text="Red #FF2400",
+        diagram_file="point_duplicate.png",
+        diagram_width=320,
     ),
     "spinOffsetDist": build_help_html(
         "Radial Offset Distance (m)",
@@ -197,6 +204,8 @@ PARAMETER_HELP_DOCS: dict[str, str] = {
         ],
         accent_color="#FF2400",
         badge_text="Red #FF2400",
+        diagram_file="point_duplicate.png",
+        diagram_width=320,
     ),
     "btnScanPointDuplicate": build_help_html(
         "Scan - 1. Duplicate Points",
@@ -206,6 +215,8 @@ PARAMETER_HELP_DOCS: dict[str, str] = {
         [],
         accent_color="#FF2400",
         badge_text="Red #FF2400",
+        diagram_file="point_duplicate.png",
+        diagram_width=320,
     ),
     "btnFixPointDuplicate": build_help_html(
         "Fix It - 1. Duplicate Points",
@@ -215,6 +226,8 @@ PARAMETER_HELP_DOCS: dict[str, str] = {
         [],
         accent_color="#FF2400",
         badge_text="Red #FF2400",
+        diagram_file="point_duplicate.png",
+        diagram_width=320,
     ),
     "btnScanPointMultipart": build_help_html(
         "Scan - 2. Multipart Points",
@@ -224,6 +237,8 @@ PARAMETER_HELP_DOCS: dict[str, str] = {
         [],
         accent_color="#FF8C00",
         badge_text="Orange #FF8C00",
+        diagram_file="point_multipart.png",
+        diagram_width=320,
     ),
     "btnFixPointMultipart": build_help_html(
         "Fix It - 2. Multipart Points",
@@ -233,6 +248,8 @@ PARAMETER_HELP_DOCS: dict[str, str] = {
         [],
         accent_color="#FF8C00",
         badge_text="Orange #FF8C00",
+        diagram_file="point_multipart.png",
+        diagram_width=320,
     ),
 }
 
@@ -251,12 +268,17 @@ class PointTopologyDialog(QtWidgets.QDialog, FORM_CLASS):
 
         self.setWindowFlag(Qt.WindowType.Window, True)
         self.setModal(False)
-        configure_split_dialog_layout(self.splitterParameters, self.tblSummary, self.progressBar)
+        self._configure_initial_layout()
         self._install_help_filters()
         self._connect_signals()
         self.refresh_layers()
         self._update_offset_distance_enabled()
         self._show_help_for("cmbInputLayer")
+
+    def _configure_initial_layout(self) -> None:
+        """Configure splitter proportions, help browser resources, and summary table."""
+        configure_help_browser_resources(self.txtParameterHelp)
+        configure_split_dialog_layout(self.splitterParameters, self.tblSummary, self.progressBar)
 
     def _install_help_filters(self) -> None:
         """Attach contextual help event filters to all Point Topology controls."""

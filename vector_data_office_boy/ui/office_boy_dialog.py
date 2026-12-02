@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import html
 import traceback
 from collections.abc import Callable
 from datetime import datetime
@@ -23,6 +22,10 @@ from vector_data_office_boy.processing_provider.core_bridge import (
     extract_operation_summary,
     invoke_core_operation,
     register_error_layer,
+)
+from vector_data_office_boy.ui.common import (
+    build_help_html,
+    configure_help_browser_resources,
 )
 
 try:
@@ -92,89 +95,7 @@ _ERROR_SCHEMA_FIELDS = frozenset(
 )
 _ERROR_LAYER_NAME_SET = frozenset(ALL_ERROR_LAYER_NAMES.values())
 
-_HELP_CSS = """
-<style>
-  body {
-    font-family: "Segoe UI", Arial, sans-serif;
-    font-size: 10pt;
-    line-height: 1.45;
-    margin: 4px;
-  }
-  .help-header {
-    border-bottom: 2px solid #3c78b5;
-    padding-bottom: 6px;
-    margin-bottom: 10px;
-  }
-  .help-title {
-    font-size: 12.5pt;
-    font-weight: 700;
-    margin: 0 0 4px 0;
-  }
-  .help-meta {
-    font-size: 9pt;
-    opacity: 0.85;
-    font-family: Consolas, "Courier New", monospace;
-  }
-  .badge {
-    display: inline-block;
-    padding: 1px 6px;
-    border-radius: 3px;
-    font-weight: 700;
-    font-size: 8.5pt;
-    color: #ffffff;
-  }
-  .section-heading {
-    font-weight: 700;
-    margin-top: 10px;
-    margin-bottom: 3px;
-  }
-  ul {
-    margin-top: 4px;
-    margin-bottom: 6px;
-    padding-left: 18px;
-  }
-  li {
-    margin-bottom: 5px;
-  }
-  .example {
-    font-style: italic;
-    opacity: 0.92;
-  }
-</style>
-"""
-
-
-def _build_help_html(
-    title: str,
-    type_default: str,
-    function_text: str,
-    extra_sections: list[tuple[str, str]],
-    *,
-    accent_color: str = "#3c78b5",
-    badge_text: str = "",
-) -> str:
-    """Format a QGIS Processing-style HTML help page."""
-    badge_html = (
-        f'<span class="badge" style="background-color:{accent_color};">'
-        f"{html.escape(badge_text)}</span> "
-        if badge_text
-        else ""
-    )
-    sections_html = "".join(
-        f'<div class="section-heading">{html.escape(heading)}</div><div>{body}</div>'
-        for heading, body in extra_sections
-    )
-    return (
-        f"<html><head>{_HELP_CSS}</head><body>"
-        f'<div class="help-header" style="border-bottom-color:{accent_color};">'
-        f'<div class="help-title">{badge_html}{html.escape(title)}</div>'
-        f'<div class="help-meta">Type / Default: {html.escape(type_default)}</div>'
-        f"</div>"
-        f'<div class="section-heading">Function:</div>'
-        f"<div>{function_text}</div>"
-        f"{sections_html}"
-        f"</body></html>"
-    )
+_build_help_html = build_help_html
 
 
 PARAMETER_HELP_DOCS: dict[str, str] = {
@@ -310,6 +231,8 @@ PARAMETER_HELP_DOCS: dict[str, str] = {
         ],
         accent_color="#FF8C00",
         badge_text="Orange #FF8C00",
+        diagram_file="poly_self_intersection.png",
+        diagram_width=320,
     ),
     "spinSpikeAngle": _build_help_html(
         "Minimum Spike Vertex Angle (deg)",
@@ -337,6 +260,8 @@ PARAMETER_HELP_DOCS: dict[str, str] = {
         ],
         accent_color="#FF8C00",
         badge_text="Orange #FF8C00",
+        diagram_file="poly_self_intersection.png",
+        diagram_width=320,
     ),
     "btnScanSelfIntersect": _build_help_html(
         "Scan - 1. Ring Self-Intersection",
@@ -347,6 +272,8 @@ PARAMETER_HELP_DOCS: dict[str, str] = {
         [],
         accent_color="#FF8C00",
         badge_text="Orange #FF8C00",
+        diagram_file="poly_self_intersection.png",
+        diagram_width=320,
     ),
     "btnFixSelfIntersect": _build_help_html(
         "Fix It - 1. Ring Self-Intersection",
@@ -357,6 +284,8 @@ PARAMETER_HELP_DOCS: dict[str, str] = {
         [],
         accent_color="#FF8C00",
         badge_text="Orange #FF8C00",
+        diagram_file="poly_self_intersection.png",
+        diagram_width=320,
     ),
     "cmbOverlapRule": _build_help_html(
         "Overlap Resolution Rule",
@@ -391,6 +320,8 @@ PARAMETER_HELP_DOCS: dict[str, str] = {
         ],
         accent_color="#FF2400",
         badge_text="Red #FF2400",
+        diagram_file="poly_overlap.png",
+        diagram_width=220,
     ),
     "spinMinOverlapArea": _build_help_html(
         "Minimum Overlap Area (m2)",
@@ -416,6 +347,8 @@ PARAMETER_HELP_DOCS: dict[str, str] = {
         ],
         accent_color="#FF2400",
         badge_text="Red #FF2400",
+        diagram_file="poly_overlap.png",
+        diagram_width=220,
     ),
     "chkIncludeMicroOverlap": _build_help_html(
         "Include Micro-Overlaps Below Minimum Area Threshold",
@@ -437,6 +370,8 @@ PARAMETER_HELP_DOCS: dict[str, str] = {
         ],
         accent_color="#FF2400",
         badge_text="Red #FF2400",
+        diagram_file="poly_overlap.png",
+        diagram_width=220,
     ),
     "btnScanOverlap": _build_help_html(
         "Scan - 2. Overlap Polygon",
@@ -447,6 +382,8 @@ PARAMETER_HELP_DOCS: dict[str, str] = {
         [],
         accent_color="#FF2400",
         badge_text="Red #FF2400",
+        diagram_file="poly_overlap.png",
+        diagram_width=220,
     ),
     "btnFixOverlap": _build_help_html(
         "Fix It - 2. Overlap Polygon",
@@ -457,6 +394,8 @@ PARAMETER_HELP_DOCS: dict[str, str] = {
         [],
         accent_color="#FF2400",
         badge_text="Red #FF2400",
+        diagram_file="poly_overlap.png",
+        diagram_width=220,
     ),
     "cmbGapRule": _build_help_html(
         "Gap Merge Rule",
@@ -489,6 +428,8 @@ PARAMETER_HELP_DOCS: dict[str, str] = {
         ],
         accent_color="#9B30FF",
         badge_text="Purple #9B30FF",
+        diagram_file="poly_gap.png",
+        diagram_width=220,
     ),
     "btnScanGap": _build_help_html(
         "Scan - 3. Internal Gap",
@@ -499,6 +440,8 @@ PARAMETER_HELP_DOCS: dict[str, str] = {
         [],
         accent_color="#9B30FF",
         badge_text="Purple #9B30FF",
+        diagram_file="poly_gap.png",
+        diagram_width=220,
     ),
     "btnFixGap": _build_help_html(
         "Fix It - 3. Internal Gap",
@@ -509,6 +452,8 @@ PARAMETER_HELP_DOCS: dict[str, str] = {
         [],
         accent_color="#9B30FF",
         badge_text="Purple #9B30FF",
+        diagram_file="poly_gap.png",
+        diagram_width=220,
     ),
     "spinSliverArea": _build_help_html(
         "Absolute Sliver Area Threshold (m2)",
@@ -534,6 +479,8 @@ PARAMETER_HELP_DOCS: dict[str, str] = {
         ],
         accent_color="#FFD700",
         badge_text="Yellow #FFD700",
+        diagram_file="poly_sliver.png",
+        diagram_width=220,
     ),
     "spinSliverPP": _build_help_html(
         "Polsby-Popper Compactness Threshold",
@@ -560,6 +507,8 @@ PARAMETER_HELP_DOCS: dict[str, str] = {
         ],
         accent_color="#FFD700",
         badge_text="Yellow #FFD700",
+        diagram_file="poly_sliver.png",
+        diagram_width=220,
     ),
     "spinSliverMaxAreaPP": _build_help_html(
         "Max Area for Compactness Rule (m2)",
@@ -584,6 +533,8 @@ PARAMETER_HELP_DOCS: dict[str, str] = {
         ],
         accent_color="#FFD700",
         badge_text="Yellow #FFD700",
+        diagram_file="poly_sliver.png",
+        diagram_width=220,
     ),
     "spinPartMinArea": _build_help_html(
         "Min MultiPolygon Part Area (m2)",
@@ -609,6 +560,8 @@ PARAMETER_HELP_DOCS: dict[str, str] = {
         ],
         accent_color="#FFD700",
         badge_text="Yellow #FFD700",
+        diagram_file="poly_sliver.png",
+        diagram_width=220,
     ),
     "cmbSliverRule": _build_help_html(
         "Sliver Merge Rule",
@@ -640,6 +593,8 @@ PARAMETER_HELP_DOCS: dict[str, str] = {
         ],
         accent_color="#FFD700",
         badge_text="Yellow #FFD700",
+        diagram_file="poly_sliver.png",
+        diagram_width=220,
     ),
     "btnScanSliver": _build_help_html(
         "Scan - 4. Sliver Polygon",
@@ -650,6 +605,8 @@ PARAMETER_HELP_DOCS: dict[str, str] = {
         [],
         accent_color="#FFD700",
         badge_text="Yellow #FFD700",
+        diagram_file="poly_sliver.png",
+        diagram_width=220,
     ),
     "btnFixSliver": _build_help_html(
         "Fix It - 4. Sliver Polygon",
@@ -660,6 +617,8 @@ PARAMETER_HELP_DOCS: dict[str, str] = {
         [],
         accent_color="#FFD700",
         badge_text="Yellow #FFD700",
+        diagram_file="poly_sliver.png",
+        diagram_width=220,
     ),
 }
 
@@ -685,7 +644,8 @@ class OfficeBoyDialog(QtWidgets.QDialog, FORM_CLASS):
         self._show_help_for("cmbInputLayer")
 
     def _configure_initial_layout(self) -> None:
-        """Tune splitter proportions and summary table header behavior."""
+        """Tune splitter proportions, help browser resources, and summary table behavior."""
+        configure_help_browser_resources(self.txtParameterHelp)
         self.splitterParameters.setSizes([560, 440])
         header = self.tblSummary.horizontalHeader()
         header.setSectionResizeMode(0, QtWidgets.QHeaderView.ResizeMode.ResizeToContents)

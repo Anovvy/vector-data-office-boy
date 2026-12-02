@@ -57,6 +57,7 @@ from vector_data_office_boy.processing_provider.core_bridge import (
 )
 from vector_data_office_boy.ui.common import (
     build_help_html,
+    configure_help_browser_resources,
     configure_split_dialog_layout,
     get_validated_layer,
     install_help_event_filters,
@@ -138,6 +139,8 @@ PARAMETER_HELP_DOCS: dict[str, str] = {
         [],
         accent_color="#FF8C00",
         badge_text="Orange #FF8C00",
+        diagram_file="line_multipart.png",
+        diagram_width=320,
     ),
     "btnScanLineMultipart": build_help_html(
         "Scan - 1.1 Must Be Single Part",
@@ -147,6 +150,8 @@ PARAMETER_HELP_DOCS: dict[str, str] = {
         [],
         accent_color="#FF8C00",
         badge_text="Orange #FF8C00",
+        diagram_file="line_multipart.png",
+        diagram_width=320,
     ),
     "btnFixLineMultipart": build_help_html(
         "Fix It - 1.1 Must Be Single Part",
@@ -156,6 +161,8 @@ PARAMETER_HELP_DOCS: dict[str, str] = {
         [],
         accent_color="#FF8C00",
         badge_text="Orange #FF8C00",
+        diagram_file="line_multipart.png",
+        diagram_width=320,
     ),
     "spinSelfOverlapMinLen": build_help_html(
         "Minimum Self-Overlap Length (m)",
@@ -180,6 +187,8 @@ PARAMETER_HELP_DOCS: dict[str, str] = {
         ],
         accent_color="#FF5500",
         badge_text="Deep Orange #FF5500",
+        diagram_file="line_self_overlap.png",
+        diagram_width=320,
     ),
     "btnScanLineSelfOverlap": build_help_html(
         "Scan - 1.2 Must Not Self-Overlap",
@@ -189,6 +198,8 @@ PARAMETER_HELP_DOCS: dict[str, str] = {
         [],
         accent_color="#FF5500",
         badge_text="Deep Orange #FF5500",
+        diagram_file="line_self_overlap.png",
+        diagram_width=320,
     ),
     "btnFixLineSelfOverlap": build_help_html(
         "Fix It - 1.2 Must Not Self-Overlap",
@@ -197,6 +208,8 @@ PARAMETER_HELP_DOCS: dict[str, str] = {
         [],
         accent_color="#FF5500",
         badge_text="Deep Orange #FF5500",
+        diagram_file="line_self_overlap.png",
+        diagram_width=320,
     ),
     "cmbSelfIntersectRule": build_help_html(
         "Self-Intersection Fix Rule",
@@ -216,6 +229,8 @@ PARAMETER_HELP_DOCS: dict[str, str] = {
         ],
         accent_color="#E6007A",
         badge_text="Magenta #E6007A",
+        diagram_file="line_self_intersect.png",
+        diagram_width=320,
     ),
     "spinMaxLoopLen": build_help_html(
         "Max Loop Length to Remove (m)",
@@ -241,6 +256,8 @@ PARAMETER_HELP_DOCS: dict[str, str] = {
         ],
         accent_color="#E6007A",
         badge_text="Magenta #E6007A",
+        diagram_file="line_self_intersect.png",
+        diagram_width=320,
     ),
     "btnScanLineSelfIntersect": build_help_html(
         "Scan - 1.3 Must Not Self-Intersect",
@@ -250,6 +267,8 @@ PARAMETER_HELP_DOCS: dict[str, str] = {
         [],
         accent_color="#E6007A",
         badge_text="Magenta #E6007A",
+        diagram_file="line_self_intersect.png",
+        diagram_width=320,
     ),
     "btnFixLineSelfIntersect": build_help_html(
         "Fix It - 1.3 Must Not Self-Intersect",
@@ -258,6 +277,8 @@ PARAMETER_HELP_DOCS: dict[str, str] = {
         [],
         accent_color="#E6007A",
         badge_text="Magenta #E6007A",
+        diagram_file="line_self_intersect.png",
+        diagram_width=320,
     ),
     "spinMinCornerAngle": build_help_html(
         "Minimum Corner Angle (deg)",
@@ -282,6 +303,8 @@ PARAMETER_HELP_DOCS: dict[str, str] = {
         ],
         accent_color="#0077FF",
         badge_text="Blue #0077FF",
+        diagram_file="line_sharp_corner.png",
+        diagram_width=320,
     ),
     "spinMaxLegLen": build_help_html(
         "Max Adjacent Leg Length (m)",
@@ -306,6 +329,8 @@ PARAMETER_HELP_DOCS: dict[str, str] = {
         ],
         accent_color="#0077FF",
         badge_text="Blue #0077FF",
+        diagram_file="line_sharp_corner.png",
+        diagram_width=320,
     ),
     "chkIgnoreJunctions": build_help_html(
         "Ignore Sharp Angles at Network Junctions",
@@ -315,6 +340,8 @@ PARAMETER_HELP_DOCS: dict[str, str] = {
         [],
         accent_color="#0077FF",
         badge_text="Blue #0077FF",
+        diagram_file="line_sharp_corner.png",
+        diagram_width=320,
     ),
     "cmbSharpCornerRule": build_help_html(
         "Sharp Corner Fix Rule",
@@ -333,6 +360,8 @@ PARAMETER_HELP_DOCS: dict[str, str] = {
         ],
         accent_color="#0077FF",
         badge_text="Blue #0077FF",
+        diagram_file="line_sharp_corner.png",
+        diagram_width=320,
     ),
     "spinFilletDist": build_help_html(
         "Fillet Distance (m)",
@@ -357,6 +386,8 @@ PARAMETER_HELP_DOCS: dict[str, str] = {
         ],
         accent_color="#0077FF",
         badge_text="Blue #0077FF",
+        diagram_file="line_sharp_corner.png",
+        diagram_width=320,
     ),
     "spinSmoothSegments": build_help_html(
         "Bezier Smoothing Segments",
@@ -379,6 +410,8 @@ PARAMETER_HELP_DOCS: dict[str, str] = {
         ],
         accent_color="#0077FF",
         badge_text="Blue #0077FF",
+        diagram_file="line_sharp_corner.png",
+        diagram_width=320,
     ),
     "btnScanLineSharpCorner": build_help_html(
         "Scan - 1.4 Sharp Road Cornering",
@@ -388,6 +421,8 @@ PARAMETER_HELP_DOCS: dict[str, str] = {
         [],
         accent_color="#0077FF",
         badge_text="Blue #0077FF",
+        diagram_file="line_sharp_corner.png",
+        diagram_width=320,
     ),
     "btnFixLineSharpCorner": build_help_html(
         "Fix It - 1.4 Sharp Road Cornering",
@@ -396,6 +431,8 @@ PARAMETER_HELP_DOCS: dict[str, str] = {
         [],
         accent_color="#0077FF",
         badge_text="Blue #0077FF",
+        diagram_file="line_sharp_corner.png",
+        diagram_width=320,
     ),
     "spinLineOverlapMinLen": build_help_html(
         "Minimum Line Overlap Length (m)",
@@ -420,6 +457,8 @@ PARAMETER_HELP_DOCS: dict[str, str] = {
         ],
         accent_color="#FF2400",
         badge_text="Red #FF2400",
+        diagram_file="line_overlap.png",
+        diagram_width=320,
     ),
     "cmbOverlapElevField": build_help_html(
         "Elevation / Grade Mode (Line Overlap)",
@@ -440,6 +479,8 @@ PARAMETER_HELP_DOCS: dict[str, str] = {
         ],
         accent_color="#FF2400",
         badge_text="Red #FF2400",
+        diagram_file="line_overlap.png",
+        diagram_width=320,
     ),
     "spinOverlapZTol": build_help_html(
         "Elevation / Z Tolerance (m)",
@@ -464,6 +505,8 @@ PARAMETER_HELP_DOCS: dict[str, str] = {
         ],
         accent_color="#FF2400",
         badge_text="Red #FF2400",
+        diagram_file="line_overlap.png",
+        diagram_width=320,
     ),
     "cmbLineOverlapRule": build_help_html(
         "Line Overlap Resolution Rule",
@@ -473,6 +516,8 @@ PARAMETER_HELP_DOCS: dict[str, str] = {
         [],
         accent_color="#FF2400",
         badge_text="Red #FF2400",
+        diagram_file="line_overlap.png",
+        diagram_width=320,
     ),
     "btnScanLineOverlap": build_help_html(
         "Scan - 2.1 Must Not Overlap",
@@ -482,6 +527,8 @@ PARAMETER_HELP_DOCS: dict[str, str] = {
         [],
         accent_color="#FF2400",
         badge_text="Red #FF2400",
+        diagram_file="line_overlap.png",
+        diagram_width=320,
     ),
     "btnFixLineOverlap": build_help_html(
         "Fix It - 2.1 Must Not Overlap",
@@ -491,6 +538,8 @@ PARAMETER_HELP_DOCS: dict[str, str] = {
         [],
         accent_color="#FF2400",
         badge_text="Red #FF2400",
+        diagram_file="line_overlap.png",
+        diagram_width=320,
     ),
     "cmbIntersectElevField": build_help_html(
         "Elevation / Grade Mode (Line Intersect)",
@@ -500,6 +549,8 @@ PARAMETER_HELP_DOCS: dict[str, str] = {
         [],
         accent_color="#D90429",
         badge_text="Crimson #D90429",
+        diagram_file="line_intersect.png",
+        diagram_width=320,
     ),
     "spinIntersectZTol": build_help_html(
         "Elevation / Z Tolerance (m)",
@@ -523,6 +574,8 @@ PARAMETER_HELP_DOCS: dict[str, str] = {
         ],
         accent_color="#D90429",
         badge_text="Crimson #D90429",
+        diagram_file="line_intersect.png",
+        diagram_width=320,
     ),
     "cmbLineIntersectRule": build_help_html(
         "Intersection Resolution Rule",
@@ -541,6 +594,8 @@ PARAMETER_HELP_DOCS: dict[str, str] = {
         ],
         accent_color="#D90429",
         badge_text="Crimson #D90429",
+        diagram_file="line_intersect.png",
+        diagram_width=320,
     ),
     "spinMaxTrimLen": build_help_html(
         "Max Tail Length to Trim (m)",
@@ -564,6 +619,8 @@ PARAMETER_HELP_DOCS: dict[str, str] = {
         ],
         accent_color="#D90429",
         badge_text="Crimson #D90429",
+        diagram_file="line_intersect.png",
+        diagram_width=320,
     ),
     "btnScanLineIntersect": build_help_html(
         "Scan - 2.2 Must Not Intersect",
@@ -573,6 +630,8 @@ PARAMETER_HELP_DOCS: dict[str, str] = {
         [],
         accent_color="#D90429",
         badge_text="Crimson #D90429",
+        diagram_file="line_intersect.png",
+        diagram_width=320,
     ),
     "btnFixLineIntersect": build_help_html(
         "Fix It - 2.2 Must Not Intersect",
@@ -581,6 +640,8 @@ PARAMETER_HELP_DOCS: dict[str, str] = {
         [],
         accent_color="#D90429",
         badge_text="Crimson #D90429",
+        diagram_file="line_intersect.png",
+        diagram_width=320,
     ),
     "spinTouchInteriorTol": build_help_html(
         "Endpoint Snap Tolerance (m)",
@@ -605,6 +666,8 @@ PARAMETER_HELP_DOCS: dict[str, str] = {
         ],
         accent_color="#00B4D8",
         badge_text="Cyan #00B4D8",
+        diagram_file="line_touch_interior.png",
+        diagram_width=320,
     ),
     "btnScanLineTouchInterior": build_help_html(
         "Scan - 2.3 Must Not Touch Interior",
@@ -614,6 +677,8 @@ PARAMETER_HELP_DOCS: dict[str, str] = {
         [],
         accent_color="#00B4D8",
         badge_text="Cyan #00B4D8",
+        diagram_file="line_touch_interior.png",
+        diagram_width=320,
     ),
     "btnFixLineTouchInterior": build_help_html(
         "Fix It - 2.3 Must Not Touch Interior",
@@ -623,6 +688,8 @@ PARAMETER_HELP_DOCS: dict[str, str] = {
         [],
         accent_color="#00B4D8",
         badge_text="Cyan #00B4D8",
+        diagram_file="line_touch_interior.png",
+        diagram_width=320,
     ),
     "cmbDangleMode": build_help_html(
         "Dangle Detection Mode",
@@ -642,6 +709,8 @@ PARAMETER_HELP_DOCS: dict[str, str] = {
         ],
         accent_color="#9B30FF",
         badge_text="Purple #9B30FF",
+        diagram_file="line_dangle.png",
+        diagram_width=320,
     ),
     "spinMaxDangleDist": build_help_html(
         "Max Undershoot Snap Distance (m)",
@@ -665,6 +734,8 @@ PARAMETER_HELP_DOCS: dict[str, str] = {
         ],
         accent_color="#9B30FF",
         badge_text="Purple #9B30FF",
+        diagram_file="line_dangle.png",
+        diagram_width=320,
     ),
     "spinMaxOvershootLen": build_help_html(
         "Max Overshoot Length (m)",
@@ -688,6 +759,8 @@ PARAMETER_HELP_DOCS: dict[str, str] = {
         ],
         accent_color="#9B30FF",
         badge_text="Purple #9B30FF",
+        diagram_file="line_dangle.png",
+        diagram_width=320,
     ),
     "cmbAoiLayer": build_help_html(
         "AOI Boundary (Exempt Perimeter)",
@@ -707,6 +780,8 @@ PARAMETER_HELP_DOCS: dict[str, str] = {
         ],
         accent_color="#9B30FF",
         badge_text="Purple #9B30FF",
+        diagram_file="line_dangle.png",
+        diagram_width=320,
     ),
     "spinAoiEdgeTol": build_help_html(
         "AOI Edge Tolerance (m)",
@@ -731,6 +806,8 @@ PARAMETER_HELP_DOCS: dict[str, str] = {
         ],
         accent_color="#9B30FF",
         badge_text="Purple #9B30FF",
+        diagram_file="line_dangle.png",
+        diagram_width=320,
     ),
     "cmbUndershootRule": build_help_html(
         "Undershoot Repair Rule",
@@ -749,6 +826,8 @@ PARAMETER_HELP_DOCS: dict[str, str] = {
         ],
         accent_color="#9B30FF",
         badge_text="Purple #9B30FF",
+        diagram_file="line_dangle.png",
+        diagram_width=320,
     ),
     "chkSplitTargetAtSnap": build_help_html(
         "Split Target Line at Snap Junction",
@@ -758,6 +837,8 @@ PARAMETER_HELP_DOCS: dict[str, str] = {
         [],
         accent_color="#9B30FF",
         badge_text="Purple #9B30FF",
+        diagram_file="line_dangle.png",
+        diagram_width=320,
     ),
     "chkTrimOvershoots": build_help_html(
         "Trim Detected Overshoots During Fix It",
@@ -766,6 +847,8 @@ PARAMETER_HELP_DOCS: dict[str, str] = {
         [],
         accent_color="#9B30FF",
         badge_text="Purple #9B30FF",
+        diagram_file="line_dangle.png",
+        diagram_width=320,
     ),
     "btnScanLineDangle": build_help_html(
         "Scan - 3.1 Must Not Have Dangles",
@@ -775,6 +858,8 @@ PARAMETER_HELP_DOCS: dict[str, str] = {
         [],
         accent_color="#9B30FF",
         badge_text="Purple #9B30FF",
+        diagram_file="line_dangle.png",
+        diagram_width=320,
     ),
     "btnFixLineDangle": build_help_html(
         "Fix It - 3.1 Must Not Have Dangles",
@@ -784,6 +869,8 @@ PARAMETER_HELP_DOCS: dict[str, str] = {
         [],
         accent_color="#9B30FF",
         badge_text="Purple #9B30FF",
+        diagram_file="line_dangle.png",
+        diagram_width=320,
     ),
     "cmbPseudoAttrField": build_help_html(
         "Attribute Matching Mode (Pseudo-Nodes)",
@@ -804,6 +891,8 @@ PARAMETER_HELP_DOCS: dict[str, str] = {
         ],
         accent_color="#FFD700",
         badge_text="Yellow #FFD700",
+        diagram_file="line_pseudo_node.png",
+        diagram_width=320,
     ),
     "spinPseudoSnapTol": build_help_html(
         "Endpoint Snap Tolerance (m)",
@@ -828,6 +917,8 @@ PARAMETER_HELP_DOCS: dict[str, str] = {
         ],
         accent_color="#FFD700",
         badge_text="Yellow #FFD700",
+        diagram_file="line_pseudo_node.png",
+        diagram_width=320,
     ),
     "btnScanLinePseudoNode": build_help_html(
         "Scan - 4.1 Must Not Have Pseudo Nodes",
@@ -837,6 +928,8 @@ PARAMETER_HELP_DOCS: dict[str, str] = {
         [],
         accent_color="#FFD700",
         badge_text="Yellow #FFD700",
+        diagram_file="line_pseudo_node.png",
+        diagram_width=320,
     ),
     "btnFixLinePseudoNode": build_help_html(
         "Fix It - 4.1 Must Not Have Pseudo Nodes",
@@ -846,6 +939,8 @@ PARAMETER_HELP_DOCS: dict[str, str] = {
         [],
         accent_color="#FFD700",
         badge_text="Yellow #FFD700",
+        diagram_file="line_pseudo_node.png",
+        diagram_width=320,
     ),
 }
 
@@ -864,12 +959,17 @@ class LineTopologyDialog(QtWidgets.QDialog, FORM_CLASS):
 
         self.setWindowFlag(Qt.WindowType.Window, True)
         self.setModal(False)
-        configure_split_dialog_layout(self.splitterParameters, self.tblSummary, self.progressBar)
+        self._configure_initial_layout()
         self._install_help_filters()
         self._connect_signals()
         self.refresh_layers()
         self._update_elevation_tolerances()
         self._show_help_for("cmbInputLayer")
+
+    def _configure_initial_layout(self) -> None:
+        """Configure splitter proportions, help browser resources, and summary table."""
+        configure_help_browser_resources(self.txtParameterHelp)
+        configure_split_dialog_layout(self.splitterParameters, self.tblSummary, self.progressBar)
 
     def _install_help_filters(self) -> None:
         """Attach contextual help event filters to every interactive Line widget."""
