@@ -17,6 +17,7 @@ from vector_data_office_boy.core.geom_backend import (
     build_metric_context,
     extract_polygonal,
     find_boundary_spikes,
+    is_curved_qgs_geometry,
     parse_validity_location,
     polsby_popper,
     resolve_oid_ref,
@@ -41,15 +42,23 @@ from vector_data_office_boy.core.overwrite_writer import LoadedLayerData, load_v
 
 def _prepare_metric_geoms(
     source: str | Path | Any,
-) -> tuple[LoadedLayerData, MetricCrsContext, list[BaseGeometry], list[str]]:
-    loaded = load_vector_source(source)
+    *,
+    selected_only: bool = False,
+    curve_chord_tol_m: float = 0.005,
+) -> tuple[LoadedLayerData, MetricCrsContext, list[BaseGeometry], list[str], int]:
+    loaded = load_vector_source(
+        source,
+        selected_only=selected_only,
+        curve_chord_tol_m=curve_chord_tol_m,
+    )
     ctx = build_metric_context(loaded.crs_wkt, loaded.geometries_2d)
     metric_geoms = [ctx.to_metric(g) for g in loaded.geometries_2d]
     oid_refs = [
         resolve_oid_ref(attrs, fid)
         for attrs, fid in zip(loaded.attributes, loaded.fids, strict=False)
     ]
-    return loaded, ctx, metric_geoms, oid_refs
+    curved_count = sum(1 for qg in loaded.qgs_geoms_orig if is_curved_qgs_geometry(qg))
+    return loaded, ctx, metric_geoms, oid_refs, curved_count
 
 
 def _make_record(
@@ -95,7 +104,11 @@ def scan_ring_self_intersections(
 ) -> ScanResult:
     """Detect invalid self-intersecting rings and optional extreme boundary spikes."""
     cfg = config or SelfIntersectionConfig()
-    loaded, ctx, metric_geoms, oid_refs = _prepare_metric_geoms(source)
+    loaded, ctx, metric_geoms, oid_refs, curved_count = _prepare_metric_geoms(
+        source,
+        selected_only=cfg.selected_only,
+        curve_chord_tol_m=cfg.curve_chord_tol_m,
+    )
     logs: list[str] = []
     if ctx.was_reprojected:
         logs.append(
@@ -169,6 +182,7 @@ def scan_ring_self_intersections(
         total_area_m2=float(sum(r.area_m2 for r in records)),
         records=records,
         logs=logs,
+        curved_feature_count=curved_count,
     )
 
 
@@ -178,7 +192,11 @@ def scan_overlaps(
 ) -> ScanResult:
     """Detect pairwise and 100% contained polygon overlaps using an STRtree index."""
     cfg = config or OverlapConfig()
-    loaded, ctx, metric_geoms, oid_refs = _prepare_metric_geoms(source)
+    loaded, ctx, metric_geoms, oid_refs, curved_count = _prepare_metric_geoms(
+        source,
+        selected_only=cfg.selected_only,
+        curve_chord_tol_m=cfg.curve_chord_tol_m,
+    )
     logs: list[str] = []
     if ctx.was_reprojected:
         logs.append(
@@ -245,6 +263,7 @@ def scan_overlaps(
         total_area_m2=float(sum(r.area_m2 for r in records)),
         records=records,
         logs=logs,
+        curved_feature_count=curved_count,
     )
 
 
@@ -253,8 +272,12 @@ def scan_internal_gaps(
     config: GapConfig | None = None,
 ) -> ScanResult:
     """Detect interior voids strictly inside unary_union without touching outer bounds."""
-    _ = config or GapConfig()
-    loaded, ctx, metric_geoms, oid_refs = _prepare_metric_geoms(source)
+    cfg = config or GapConfig()
+    loaded, ctx, metric_geoms, oid_refs, curved_count = _prepare_metric_geoms(
+        source,
+        selected_only=cfg.selected_only,
+        curve_chord_tol_m=cfg.curve_chord_tol_m,
+    )
     logs: list[str] = []
     if ctx.was_reprojected:
         logs.append(
@@ -341,6 +364,7 @@ def scan_internal_gaps(
         total_area_m2=float(sum(r.area_m2 for r in records)),
         records=records,
         logs=logs,
+        curved_feature_count=curved_count,
     )
 
 
@@ -350,7 +374,11 @@ def scan_slivers(
 ) -> ScanResult:
     """Detect standalone micro/thin slivers and disconnected MultiPolygon fragments."""
     cfg = config or SliverConfig()
-    loaded, ctx, metric_geoms, oid_refs = _prepare_metric_geoms(source)
+    loaded, ctx, metric_geoms, oid_refs, curved_count = _prepare_metric_geoms(
+        source,
+        selected_only=cfg.selected_only,
+        curve_chord_tol_m=cfg.curve_chord_tol_m,
+    )
     logs: list[str] = []
     if ctx.was_reprojected:
         logs.append(
@@ -417,4 +445,5 @@ def scan_slivers(
         total_area_m2=float(sum(r.area_m2 for r in records)),
         records=records,
         logs=logs,
+        curved_feature_count=curved_count,
     )

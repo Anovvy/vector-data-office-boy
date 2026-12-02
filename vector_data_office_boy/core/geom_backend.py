@@ -438,8 +438,20 @@ def qgs_geometry_from_shapely(
 
     wkb_enum = to_qgs_wkb_type(target_wkb_type)
     working_geom = geom
-    if wkb_enum is not None and QgsWkbTypes.hasZ(wkb_enum) and not working_geom.has_z:
-        working_geom = restore_z(working_geom, has_z=True)
+    if wkb_enum is not None:
+        if QgsWkbTypes.isMultiType(wkb_enum):
+            if working_geom.geom_type == "Point":
+                working_geom = MultiPoint([working_geom])
+            elif working_geom.geom_type == "LineString":
+                working_geom = MultiLineString([working_geom])
+            elif working_geom.geom_type == "Polygon":
+                working_geom = MultiPolygon([working_geom])
+        elif working_geom.geom_type in ("MultiPoint", "MultiLineString", "MultiPolygon"):
+            parts = list(working_geom.geoms)
+            if len(parts) == 1:
+                working_geom = parts[0]
+        if QgsWkbTypes.hasZ(wkb_enum) and not working_geom.has_z:
+            working_geom = restore_z(working_geom, has_z=True)
 
     linear_qgs = QgsGeometry()
     linear_qgs.fromWkb(working_geom.wkb)

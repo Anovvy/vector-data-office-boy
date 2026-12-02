@@ -7,6 +7,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.1.1] - 2026-12-02
+
+### Fixed
+- **Elevation Attribute Field Mode (`core/detector_line.py`, `ui/line_dialog.py`)**: Updated `are_different_elevation` for `elevation_mode="field"` to compare normalized attribute values for discrete equality (so integer levels like `0` vs `1` are treated as separate grade levels regardless of `z_tolerance_m`, reserving `z_tolerance_m` for 3D Z-coordinates), and clarified Line dialog Help documentation.
+- **Line Intersection vs. Touch Interior Separation & Convergence (`core/detector_line.py`, `core/fixer_line.py`, `ui/line_dialog.py`, `processing_provider/algorithms_line.py`)**: Strictly separated `2.2 Must Not Intersect` (interior-to-interior crossings only) from `2.3 Must Not Touch Interior` (endpoint-to-interior T-junctions only), preserved connected closed-loop seams during T-junction splitting, and added 2-pass convergence so `fix_line_touch_interior` converges cleanly to 0 remaining errors.
+- **Sharp Corner Fillet & Mutual Undershoot Convergence (`core/fixer_line.py`)**: Added adaptive fillet candidate validation in `fix_line_sharp_corners` (`round_fillet`) and a reciprocal-undershoot guard plus 2-pass convergence in `fix_line_dangles` (`ray_extend`) to prevent reciprocal extensions from overshooting past each other.
+- **AOI WKB Buffer Coercion (`core/detector_line.py`)**: Coerced `QByteArray` and buffer objects via `bytes(cfg.aoi_geometry_wkb)` inside `_resolve_aoi_boundary_metric` so Qt/PyQGIS WKB buffers work directly without manual casting.
+- **ESRI Shapefile MultiPoint Explosion & WKB Coercion (`core/overwrite_writer.py`, `core/geom_backend.py`)**: Homogenized single/multi geometry types before ESRI Shapefile writes (`_homogenize_gdf_for_driver`) and coerced single/multi WKB types to match layer schema in `qgs_geometry_from_shapely` so `fix_point_multiparts` succeeds in-place on Shapefiles.
+- **Multi-Layer FileGDB Staging & Memory-Layer Field Inference (`core/overwrite_writer.py`)**: Replaced `QgsVectorLayer` FileGDB curve probes with `osgeo.ogr` (`_gdb_layer_has_curves_ogr`) to avoid Windows `QgsOgrConnPool` locks during atomic staging, preserved GDAL's global `OGRSetNonLinearGeometriesEnabledFlag` across `pyogrio`/`geopandas` I/O calls so True Curves remain intact throughout a QGIS session, preserved sibling layers on FileGDB URI edits, and added `_sanitize_attr_val` plus full-column string inference in `_infer_field_kind` for GeoDataFrames with leading `NaN` values.
+- **Polygon Execution Controls & Curve Preservation (`core/models.py`, `core/detector.py`, `core/fixer_*.py`, `processing_provider/algorithms.py`)**: Wired `selected_only` and `curve_chord_tol_m` into all 4 Polygon configs, scanners, fixers, and all 8 Polygon Processing algorithms, added read-only fallback memory-layer reporting across Polygon fixers, and preserved isolated `CurvePolygon` features in `fixer_overlap.py`.
+
 ## [1.1.0] - 2026-12-02
 
 ### Added

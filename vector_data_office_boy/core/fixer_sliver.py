@@ -25,7 +25,9 @@ from vector_data_office_boy.core.models import (
 )
 from vector_data_office_boy.core.overwrite_writer import (
     commit_metric_geometries,
+    fallback_layer_info,
     load_vector_source,
+    rescan_target_and_config,
 )
 
 
@@ -195,7 +197,11 @@ def fix_slivers(
 ) -> FixResult:
     """Clean disconnected multipart fragments and merge standalone slivers into neighbors."""
     cfg = config or SliverConfig()
-    loaded = load_vector_source(source)
+    loaded = load_vector_source(
+        source,
+        selected_only=cfg.selected_only,
+        curve_chord_tol_m=cfg.curve_chord_tol_m,
+    )
     ctx = build_metric_context(loaded.crs_wkt, loaded.geometries_2d)
     orig_metric = [ctx.to_metric(g) for g in loaded.geometries_2d]
     features_before = len(orig_metric)
@@ -280,7 +286,9 @@ def fix_slivers(
         modified_flags=modified_flags,
     )
 
-    rescan = scan_slivers(source, cfg)
+    wrote_mem, fb_name = fallback_layer_info(loaded)
+    rescan_target, rescan_cfg = rescan_target_and_config(loaded, source, cfg)
+    rescan = scan_slivers(rescan_target, rescan_cfg)
     fixed_count = multipart_cleaned + standalone_merged
     logs.append(
         f"Sliver repair ({cfg.merge_rule}): multipart_cleaned={multipart_cleaned}, "
@@ -295,4 +303,6 @@ def fix_slivers(
         area_changed_m2=area_changed_m2,
         output_path=out_path,
         logs=logs,
+        wrote_to_memory_layer=wrote_mem,
+        fallback_layer_name=fb_name,
     )

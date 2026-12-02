@@ -774,8 +774,8 @@ class ScanLineIntersectionsAlgorithm(_BaseLineIntersectAlgorithm):
     _group_id = "line_scan"
     _section_label = "2.2 Must Not Intersect"
     _short_help = (
-        "Detects un-noded interior crossing points between separate line features, "
-        "respecting optional elevation separation."
+        "Detects un-noded interior-to-interior crossing points between separate line features "
+        "(excluding T-junction endpoint touches), respecting optional elevation separation."
     )
 
     def initAlgorithm(self, config: dict[str, Any] | None = None) -> None:
@@ -900,7 +900,8 @@ class ScanLineTouchInteriorAlgorithm(_BaseLineTouchInteriorAlgorithm):
     _group_id = "line_scan"
     _section_label = "2.3 Must Not Touch Interior"
     _short_help = (
-        "Detects endpoints touching the interior of another line segment without a shared vertex."
+        "Detects endpoint-to-interior T-junction touches between line segments without a shared "
+        "vertex (excluding interior-to-interior crossings)."
     )
 
     def initAlgorithm(self, config: dict[str, Any] | None = None) -> None:

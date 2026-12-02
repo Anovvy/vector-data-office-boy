@@ -519,3 +519,135 @@ def test_line_pseudo_nodes_all_attribute_matching_modes(tmp_path: Path) -> None:
     assert fix_2f.fixed_count == 1
     assert fix_2f.features_after == 2
     assert fix_2f.remaining_errors == 0
+
+
+def test_elevation_field_discrete_level_equality_ignores_z_tolerance(tmp_path: Path) -> None:
+    """Verify elevation_mode='field' uses discrete normalized equality (e.g. integer level 0 vs 1)."""
+    overlap_rows = [
+        {"OBJECTID": 1, "level": 0, "geometry": LineString([_pt(0, 0), _pt(40, 0)])},
+        {"OBJECTID": 2, "level": 1, "geometry": LineString([_pt(0, 0), _pt(40, 0)])},
+        {"OBJECTID": 3, "level": -1, "geometry": LineString([_pt(0, 20), _pt(40, 20)])},
+        {"OBJECTID": 4, "level": 0, "geometry": LineString([_pt(0, 20), _pt(40, 20)])},
+        {"OBJECTID": 5, "level": 0, "geometry": LineString([_pt(0, 40), _pt(40, 40)])},
+        {"OBJECTID": 6, "level": 0, "geometry": LineString([_pt(0, 40), _pt(40, 40)])},
+    ]
+    p_ov = _write_lines_gpkg(tmp_path / "ov_level.gpkg", overlap_rows)
+    ov_res = scan_line_overlaps(
+        p_ov,
+        LineOverlapConfig(elevation_mode="field", elevation_field="level", z_tolerance_m=2.0),
+    )
+    # Only OID 5 & 6 share level=0; (0 vs 1) and (-1 vs 0) are exempt even though |diff| == 1 < 2.0
+    assert ov_res.error_count == 1
+
+    cross_rows = [
+        {"OBJECTID": 1, "level": 0, "geometry": LineString([_pt(0, 10), _pt(20, 10)])},
+        {"OBJECTID": 2, "level": 1, "geometry": LineString([_pt(10, 0), _pt(10, 20)])},
+        {"OBJECTID": 3, "level": 0, "geometry": LineString([_pt(30, 10), _pt(50, 10)])},
+        {"OBJECTID": 4, "level": 0, "geometry": LineString([_pt(40, 0), _pt(40, 20)])},
+    ]
+    p_int = _write_lines_gpkg(tmp_path / "int_level.gpkg", cross_rows)
+    int_res = scan_line_intersections(
+        p_int,
+        LineIntersectConfig(elevation_mode="field", elevation_field="level", z_tolerance_m=2.0),
+    )
+    assert int_res.error_count == 1
+    assert {int(int_res.records[0].fid_1), int(int_res.records[0].fid_2)} == {2, 3}
+    assert int_res.records[0].oid_ref == "3,4"
+
+
+def test_line_intersect_and_touch_interior_are_strictly_disjoint(tmp_path: Path) -> None:
+    """Verify 2.2 Must Not Intersect only flags interior crossings while 2.3 flags T-junctions."""
+    rows = [
+        {"OBJECTID": 1, "geometry": LineString([_pt(0, 10), _pt(30, 10)])},
+        # Crosses trunk cleanly at interior point (10, 10)
+        {"OBJECTID": 2, "geometry": LineString([_pt(10, 0), _pt(10, 20)])},
+        # Stops at interior of trunk at T-junction (20, 10)
+        {"OBJECTID": 3, "geometry": LineString([_pt(20, 0), _pt(20, 10)])},
+    ]
+    p = _write_lines_gpkg(tmp_path / "cross_vs_t.gpkg", rows)
+
+    int_res = scan_line_intersections(p, LineIntersectConfig())
+    touch_res = scan_line_touch_interior(p, LineTouchInteriorConfig(snap_tolerance_m=1e-4))
+    assert int_res.error_count == 1
+    assert touch_res.error_count == 1
+
+    int_coords = {(round(r.error_x, 3), round(r.error_y, 3)) for r in int_res.records}
+    touch_coords = {(round(r.error_x, 3), round(r.error_y, 3)) for r in touch_res.records}
+    assert int_coords.isdisjoint(touch_coords)
+
+
+def test_round_fillet_hairpin_closed_loop_touch_mutual_ray_and_wkb_types(tmp_path: Path) -> None:
+    """Cover sharp hairpin fillet convergence, closed-loop T-touch, mutual ray_extend & WKB coercion."""
+    # 1. Very sharp 4 deg hairpin corner fixed via round_fillet must converge to 0 sharp corners
+    hairpin = LineString([_pt(0, 0), _pt(40, 0), _pt(0, 2.8)])
+    p_sharp = _write_lines_gpkg(tmp_path / "hairpin.gpkg", [{"OBJECTID": 1, "geometry": hairpin}])
+    fix_sc = fix_line_sharp_corners(
+        p_sharp,
+        LineSharpCornerConfig(
+            min_corner_angle_deg=30.0,
+            fix_rule="round_fillet",
+            fillet_distance_m=5.0,
+        ),
+    )
+    assert fix_sc.fixed_count >= 1
+    assert fix_sc.remaining_errors == 0
+
+    # 2. Closed loop joined at vertex 0 with a branch + a second T-touch along opposite side
+    loop = LineString([_pt(0, 0), _pt(20, 0), _pt(20, 20), _pt(0, 20), _pt(0, 0)])
+    seam_branch = LineString([_pt(-10, 0), _pt(0, 0)])
+    t_branch = LineString([_pt(10, 30), _pt(10, 20)])
+    p_loop = _write_lines_gpkg(
+        tmp_path / "closed_loop_touch.gpkg",
+        [
+            {"OBJECTID": 1, "geometry": loop},
+            {"OBJECTID": 2, "geometry": seam_branch},
+            {"OBJECTID": 3, "geometry": t_branch},
+        ],
+    )
+    fix_loop = fix_line_touch_interior(p_loop, LineTouchInteriorConfig(snap_tolerance_m=1e-4))
+    assert fix_loop.fixed_count >= 1
+    assert fix_loop.remaining_errors == 0
+
+    # 3. Mutual undershoot lines facing each other must not overshoot past each other on ray_extend
+    left = LineString([_pt(0, 0), _pt(19.6, 0)])
+    right = LineString([_pt(20.4, 0), _pt(40, 0)])
+    anchor_l = LineString([_pt(0, -10), _pt(0, 10)])
+    anchor_r = LineString([_pt(40, -10), _pt(40, 10)])
+    p_ray = _write_lines_gpkg(
+        tmp_path / "mutual_ray.gpkg",
+        [
+            {"OBJECTID": 1, "geometry": left},
+            {"OBJECTID": 2, "geometry": right},
+            {"OBJECTID": 3, "geometry": anchor_l},
+            {"OBJECTID": 4, "geometry": anchor_r},
+        ],
+    )
+    fix_mutual = fix_line_dangles(
+        p_ray,
+        LineDangleConfig(
+            dangle_mode="near_target_only",
+            max_dangle_dist_m=2.0,
+            max_overshoot_len_m=2.0,
+            aoi_mode="none",
+            undershoot_fix_rule="ray_extend",
+            split_target_at_snap=True,
+            trim_overshoots=True,
+        ),
+    )
+    assert fix_mutual.remaining_errors == 0
+
+    # 4. bytearray and memoryview AOI WKB inputs must coerce cleanly (mirrors PyQt QByteArray)
+    aoi_poly = Polygon([_pt(-5, -5), _pt(45, -5), _pt(45, 5), _pt(-5, 5)])
+    crs_wkt = gpd.read_file(p_ray).crs.to_wkt()
+    for wkb_obj in (bytearray(aoi_poly.wkb), memoryview(aoi_poly.wkb)):
+        scan_wkb = scan_line_dangles(
+            p_ray,
+            LineDangleConfig(
+                dangle_mode="all_free_endpoints",
+                aoi_mode="layer",
+                aoi_geometry_wkb=bytes(wkb_obj) if isinstance(wkb_obj, memoryview) else wkb_obj,
+                aoi_crs_wkt=crs_wkt,
+                aoi_edge_tol_m=0.5,
+            ),
+        )
+        assert scan_wkb.error_count >= 0

@@ -71,7 +71,7 @@ Install development dependencies in a virtual environment with `pip install -r r
 ruff check .
 bandit -c pyproject.toml -r scripts vector_data_office_boy
 pytest -v
-python scripts/package_plugin.py --validate --check-tag v1.1.0
+python scripts/package_plugin.py --validate --check-tag v1.1.1
 ```
 
 Automated tests copy sample datasets from `data_test/` (such as `data_test/demo_data_polygon.shp`) into isolated temporary directories so source fixtures are never mutated; GitHub Actions handles CI checks, PR QA review, weekly dependency maintenance, and tagged releases.

@@ -2,15 +2,21 @@
 
 from __future__ import annotations
 
+import contextlib
 import errno
+import gc
 import logging
+import math
 import os
+import shutil
 import tempfile
-from dataclasses import dataclass, field
+from collections.abc import Iterator
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import Any
 
 import shapely
+from shapely.geometry import MultiLineString, MultiPoint, MultiPolygon
 from shapely.geometry.base import BaseGeometry
 
 from vector_data_office_boy.core.geom_backend import (
@@ -49,6 +55,7 @@ try:
         QgsFeature,
         QgsFeatureRequest,
         QgsField,
+        QgsFieldConstraints,
         QgsGeometry,
         QgsProject,
         QgsVectorDataProvider,
@@ -64,6 +71,7 @@ except ImportError:
     QgsFeature = None  # type: ignore[assignment,misc]
     QgsFeatureRequest = None  # type: ignore[assignment,misc]
     QgsField = None  # type: ignore[assignment,misc]
+    QgsFieldConstraints = None  # type: ignore[assignment,misc]
     QgsGeometry = None  # type: ignore[assignment,misc]
     QgsProject = None  # type: ignore[assignment,misc]
     QgsVectorDataProvider = None  # type: ignore[assignment,misc]
@@ -117,6 +125,8 @@ class LoadedLayerData:
     selected_only: bool = False
     wrote_to_memory_layer: bool = False
     last_fallback_layer: Any = None
+    source_geom_type: str = ""
+    _owns_qgs_layer: bool = False
 
 
 def _parse_vector_uri(raw_source: str) -> tuple[str, str | None]:
@@ -368,6 +378,148 @@ def _load_from_qgs_layer(
     )
 
 
+def _release_owned_qgs_layer(loaded: LoadedLayerData) -> None:
+    if getattr(loaded, "_owns_qgs_layer", False) and loaded.is_qgis_layer:
+        loaded.source = None
+        loaded.qgs_geoms_orig = []
+        loaded._owns_qgs_layer = False
+        gc.collect()
+
+
+def fallback_layer_info(loaded: LoadedLayerData) -> tuple[bool, str]:
+    """Return fallback status flag and memory layer name for FixResult."""
+    wrote_mem = bool(loaded.wrote_to_memory_layer)
+    layer_name = (
+        str(loaded.last_fallback_layer.name())
+        if wrote_mem and loaded.last_fallback_layer is not None
+        else ""
+    )
+    return wrote_mem, layer_name
+
+
+def rescan_target_and_config(
+    loaded: LoadedLayerData,
+    source: str | Path | Any,
+    cfg: Any,
+) -> tuple[Any, Any]:
+    """Choose rescan target and config, redirecting to fallback memory layer if created."""
+    if loaded.wrote_to_memory_layer and loaded.last_fallback_layer is not None:
+        return loaded.last_fallback_layer, replace(cfg, selected_only=False)
+    return source, cfg
+
+
+def _infer_source_geom_info(
+    pyogrio_geom_type: str,
+    raw_geoms: list[BaseGeometry],
+    geometry_family: str,
+    has_z: bool,
+) -> tuple[str, int | None]:
+    raw_norm = (pyogrio_geom_type or "").strip()
+    is_3d = has_z or raw_norm.upper().startswith("3D ") or raw_norm.upper().endswith(" Z") or raw_norm.upper().endswith("Z")
+    cleaned = raw_norm
+    if cleaned.upper().startswith("3D "):
+        cleaned = cleaned[3:].strip()
+    if cleaned.upper().endswith(" Z"):
+        cleaned = cleaned[:-2].strip()
+    elif cleaned.upper().endswith("Z") and cleaned.lower() not in ("", "z"):
+        cleaned = cleaned[:-1].strip()
+
+    type_map_norm = {
+        "point": "Point",
+        "multipoint": "MultiPoint",
+        "linestring": "LineString",
+        "multilinestring": "MultiLineString",
+        "polygon": "Polygon",
+        "multipolygon": "MultiPolygon",
+        "compoundcurve": "CompoundCurve",
+        "multicurve": "MultiCurve",
+        "curvepolygon": "CurvePolygon",
+        "multisurface": "MultiSurface",
+    }
+    base = type_map_norm.get(cleaned.lower(), "")
+    if not base:
+        non_empty = [g for g in raw_geoms if g is not None and not g.is_empty]
+        if any(g.geom_type == "MultiPoint" for g in non_empty):
+            base = "MultiPoint"
+        elif any(g.geom_type == "MultiLineString" for g in non_empty):
+            base = "MultiLineString"
+        elif any(g.geom_type == "MultiPolygon" for g in non_empty):
+            base = "MultiPolygon"
+        else:
+            family_map = {"Point": "Point", "Line": "LineString", "Polygon": "Polygon"}
+            base = family_map.get(geometry_family, "Polygon")
+
+    full_type = f"{base}Z" if is_3d else base
+    wkb_int: int | None = None
+    if HAS_QGIS and QgsWkbTypes is not None:
+        wkb_enum = QgsWkbTypes.parseType(full_type)
+        if wkb_enum == QgsWkbTypes.Type.Unknown:
+            wkb_enum = QgsWkbTypes.parseType(base)
+        if wkb_enum != QgsWkbTypes.Type.Unknown:
+            wkb_int = int(wkb_enum)
+    return full_type, wkb_int
+
+
+@contextlib.contextmanager
+def _preserve_ogr_nonlinear_flag() -> Iterator[None]:
+    """Preserve GDAL's global OGR non-linear geometry flag across pyogrio/geopandas I/O."""
+    ogr_mod = None
+    prev_flag: int | None = None
+    try:
+        from osgeo import ogr as _ogr
+
+        ogr_mod = _ogr
+        prev_flag = int(ogr_mod.GetNonLinearGeometriesEnabledFlag())
+    except (ImportError, AttributeError, RuntimeError):
+        ogr_mod = None
+    try:
+        yield
+    finally:
+        if ogr_mod is not None and prev_flag is not None:
+            try:
+                ogr_mod.SetNonLinearGeometriesEnabledFlag(bool(prev_flag))
+            except (AttributeError, RuntimeError):
+                logger.debug("Unable to restore OGR non-linear geometry flag.")
+
+
+def _has_nonlinear_ogr_geom(ogr_geom: Any) -> bool:
+    if ogr_geom is None:
+        return False
+    from osgeo import ogr
+
+    if ogr.GT_IsNonLinear(ogr_geom.GetGeometryType()):
+        return True
+    for i in range(ogr_geom.GetGeometryCount()):
+        if _has_nonlinear_ogr_geom(ogr_geom.GetGeometryRef(i)):
+            return True
+    return False
+
+
+def _gdb_layer_has_curves_ogr(target: Path, layer_name: str | None) -> bool:
+    try:
+        from osgeo import ogr
+    except ImportError:
+        return False
+    ds = None
+    lyr = None
+    try:
+        ds = ogr.Open(str(target), 0)
+        if ds is None:
+            return False
+        lyr = ds.GetLayerByName(layer_name) if layer_name else ds.GetLayer(0)
+        if lyr is None:
+            return False
+        for feat in lyr:
+            if _has_nonlinear_ogr_geom(feat.GetGeometryRef()):
+                return True
+        return False
+    except Exception:
+        return False
+    finally:
+        lyr = None
+        ds = None
+
+
 def _load_from_file_path(
     path_input: str | Path,
     *,
@@ -379,6 +531,17 @@ def _load_from_file_path(
     if not target.exists():
         raise FileNotFoundError(f"Input vector file does not exist: {target}")
 
+    if target.suffix.lower() == ".gdb" and HAS_QGIS and QgsVectorLayer is not None:
+        if _gdb_layer_has_curves_ogr(target, uri_layername) or not HAS_GEOPANDAS or gpd is None:
+            qgs_uri = str(target) if not uri_layername else f"{target}|layername={uri_layername}"
+            qgs_layer = QgsVectorLayer(qgs_uri, uri_layername or target.stem, "ogr")
+            if qgs_layer.isValid():
+                loaded = _load_from_qgs_layer(qgs_layer, curve_chord_tol_m=curve_chord_tol_m)
+                loaded.source_path = str(target)
+                loaded.layer_uri_layername = uri_layername
+                loaded._owns_qgs_layer = True
+                return loaded
+
     if not HAS_GEOPANDAS or gpd is None:
         if HAS_QGIS and QgsVectorLayer is not None:
             qgs_uri = str(target) if not uri_layername else f"{target}|layername={uri_layername}"
@@ -388,27 +551,31 @@ def _load_from_file_path(
             loaded = _load_from_qgs_layer(qgs_layer, curve_chord_tol_m=curve_chord_tol_m)
             loaded.source_path = str(target)
             loaded.layer_uri_layername = uri_layername
+            loaded._owns_qgs_layer = True
             return loaded
         raise ImportError("geopandas is required to read vector file paths outside QGIS.")
 
     driver = _DRIVER_BY_SUFFIX.get(target.suffix.lower(), "")
     layer_name = uri_layername or target.stem
     encoding = _detect_shapefile_encoding(target) if target.suffix.lower() == ".shp" else "UTF-8"
+    pyogrio_geom_type = ""
 
-    if HAS_PYOGRIO and pyogrio is not None:
-        try:
-            info = (
-                pyogrio.read_info(target, layer=uri_layername)
-                if uri_layername
-                else pyogrio.read_info(target)
-            )
-            driver = str(info.get("driver") or driver)
-            layer_name = str(info.get("layer_name") or layer_name)
-            encoding = str(info.get("encoding") or encoding)
-        except Exception as exc:
-            logger.debug("Falling back from pyogrio.read_info for %s: %s", target, exc)
+    with _preserve_ogr_nonlinear_flag():
+        if HAS_PYOGRIO and pyogrio is not None:
+            try:
+                info = (
+                    pyogrio.read_info(target, layer=uri_layername)
+                    if uri_layername
+                    else pyogrio.read_info(target)
+                )
+                driver = str(info.get("driver") or driver)
+                layer_name = str(info.get("layer_name") or layer_name)
+                encoding = str(info.get("encoding") or encoding)
+                pyogrio_geom_type = str(info.get("geometry_type") or "")
+            except Exception as exc:
+                logger.debug("Falling back from pyogrio.read_info for %s: %s", target, exc)
 
-    gdf = gpd.read_file(target, layer=uri_layername) if uri_layername else gpd.read_file(target)
+        gdf = gpd.read_file(target, layer=uri_layername) if uri_layername else gpd.read_file(target)
     geom_col = gdf.geometry.name
     field_names = [str(col) for col in gdf.columns if col != geom_col]
 
@@ -439,6 +606,9 @@ def _load_from_file_path(
         geometries_2d.append(to_2d(clean_geom, empty_fallback=geometry_family))
 
     has_z = any(g is not None and not g.is_empty and g.has_z for g in geometries_orig)
+    source_geom_type, source_wkb_type = _infer_source_geom_info(
+        pyogrio_geom_type, raw_geoms, geometry_family, has_z
+    )
     crs_wkt = str(gdf.crs.to_wkt()) if gdf.crs is not None else ""
     final_driver = driver or "ESRI Shapefile"
     is_read_only = _detect_path_read_only(str(target), final_driver)
@@ -459,13 +629,14 @@ def _load_from_file_path(
         geometries_2d=geometries_2d,
         gdf=gdf,
         geometry_family=geometry_family,
-        source_wkb_type=None,
+        source_wkb_type=source_wkb_type,
         has_curves=False,
         qgs_geoms_orig=[],
         is_read_only=is_read_only,
         layer_uri_layername=uri_layername,
         curve_chord_tol_m=float(curve_chord_tol_m),
         selected_only=False,
+        source_geom_type=source_geom_type,
     )
 
 
@@ -587,16 +758,34 @@ def _make_qgs_field(name: str, kind: str) -> Any:
     return QgsField(name, qvar_map[kind])
 
 
+def _sanitize_attr_val(val: Any) -> Any:
+    if val is None:
+        return None
+    if isinstance(val, float) and math.isnan(val):
+        return None
+    if type(val).__name__ in ("NAType", "NaTType"):
+        return None
+    return val
+
+
 def _infer_field_kind(field_name: str, attributes: list[dict[str, Any]]) -> str:
+    seen_int = False
+    seen_float = False
     for row in attributes:
-        val = row.get(field_name)
+        val = _sanitize_attr_val(row.get(field_name))
         if val is None:
             continue
         if isinstance(val, bool) or isinstance(val, int):
-            return "int"
+            seen_int = True
+            continue
         if isinstance(val, float):
-            return "double"
+            seen_float = True
+            continue
         return "string"
+    if seen_float:
+        return "double"
+    if seen_int:
+        return "int"
     return "string"
 
 
@@ -608,6 +797,8 @@ def _memory_layer_uri(loaded: LoadedLayerData) -> tuple[str, Any]:
             wkb_str = str(QgsWkbTypes.displayString(wkb_enum) or "")
             if wkb_str.lower() in ("unknown", "nogeometry", ""):
                 wkb_str = ""
+    if not wkb_str and loaded.source_geom_type:
+        wkb_str = loaded.source_geom_type
     if not wkb_str:
         base_map = {"Point": "Point", "Line": "LineString", "Polygon": "Polygon"}
         base = base_map.get(loaded.geometry_family, "Polygon")
@@ -620,6 +811,106 @@ def _memory_layer_uri(loaded: LoadedLayerData) -> tuple[str, Any]:
     authid = str(crs.authid() or "") if crs.isValid() else ""
     uri = f"{wkb_str}?crs={authid}" if authid else wkb_str
     return uri, crs
+
+
+def _clear_field_constraints(qgs_field: Any) -> Any:
+    cloned = QgsField(qgs_field)
+    if QgsFieldConstraints is not None:
+        cloned.setConstraints(QgsFieldConstraints())
+    return cloned
+
+
+def _unique_pk_field_names(fields: Any, driver: str) -> set[str]:
+    pk_names: set[str] = set()
+    unique_flag = None
+    if QgsFieldConstraints is not None:
+        unique_flag = getattr(QgsFieldConstraints, "ConstraintUnique", None)
+        if unique_flag is None and hasattr(QgsFieldConstraints, "Constraint"):
+            unique_flag = getattr(QgsFieldConstraints.Constraint, "ConstraintUnique", None)
+
+    is_db_driver = any(tok in (driver or "").lower() for tok in ("gdb", "gpkg", "geopackage"))
+    for f in fields:
+        name = str(f.name())
+        if is_db_driver and name.lower() in {"objectid", "objectid_1", "fid", "ogc_fid", "gid"}:
+            pk_names.add(name)
+            continue
+        if unique_flag is not None and hasattr(f, "constraints"):
+            try:
+                if bool(f.constraints().constraints() & unique_flag):
+                    pk_names.add(name)
+            except (TypeError, AttributeError):
+                continue
+    return pk_names
+
+
+def _coerce_qgs_geom_for_wkb(
+    qgs_geom: Any,
+    shapely_geom: BaseGeometry | None,
+    target_wkb_type: int | None,
+    preserve_curve_type: bool,
+) -> Any:
+    if (
+        not HAS_QGIS
+        or QgsGeometry is None
+        or QgsWkbTypes is None
+        or target_wkb_type is None
+        or qgs_geom is None
+    ):
+        return qgs_geom
+    target_enum = to_qgs_wkb_type(target_wkb_type)
+    if target_enum is None or qgs_geom.isNull() or qgs_geom.isEmpty():
+        return qgs_geom
+
+    actual_enum = qgs_geom.wkbType()
+    if int(actual_enum) == int(target_enum):
+        return qgs_geom
+
+    target_is_curved = bool(QgsWkbTypes.isCurvedType(target_enum))
+    geom_is_curved = is_curved_qgs_geometry(qgs_geom)
+
+    if geom_is_curved and target_is_curved and preserve_curve_type:
+        out = QgsGeometry(qgs_geom)
+        if QgsWkbTypes.isMultiType(target_enum) and not QgsWkbTypes.isMultiType(actual_enum):
+            out.convertToMultiType()
+        elif not QgsWkbTypes.isMultiType(target_enum) and QgsWkbTypes.isMultiType(actual_enum):
+            out.convertToSingleType()
+        return out
+
+    if shapely_geom is not None and not shapely_geom.is_empty:
+        return qgs_geometry_from_shapely(
+            shapely_geom,
+            target_wkb_type=int(target_enum),
+            preserve_curve_type=preserve_curve_type and target_is_curved,
+        )
+
+    out = QgsGeometry(qgs_geom)
+    if QgsWkbTypes.isMultiType(target_enum) and not QgsWkbTypes.isMultiType(actual_enum):
+        out.convertToMultiType()
+    elif not QgsWkbTypes.isMultiType(target_enum) and QgsWkbTypes.isMultiType(actual_enum):
+        out.convertToSingleType()
+    if QgsWkbTypes.hasZ(target_enum) and not QgsWkbTypes.hasZ(out.wkbType()):
+        geom_ptr = out.get()
+        if geom_ptr is not None and hasattr(geom_ptr, "addZValue"):
+            geom_ptr.addZValue(0.0)
+    return out
+
+
+def _create_fallback_memory_layer(loaded: LoadedLayerData) -> tuple[Any, Any]:
+    uri, crs = _memory_layer_uri(loaded)
+    mem_name = f"{loaded.layer_name}_Cleaned"
+    mem_layer = QgsVectorLayer(uri, mem_name, "memory")
+    if not mem_layer.isValid():
+        base_map = {"Point": "Point", "Line": "LineString", "Polygon": "Polygon"}
+        base = base_map.get(loaded.geometry_family, "Polygon")
+        fallback_wkb = f"{base}Z" if loaded.has_z else base
+        authid = str(crs.authid() or "") if crs.isValid() else ""
+        fallback_uri = f"{fallback_wkb}?crs={authid}" if authid else fallback_wkb
+        mem_layer = QgsVectorLayer(fallback_uri, mem_name, "memory")
+    if not mem_layer.isValid():
+        raise RuntimeError(f"Failed to initialize fallback memory layer '{mem_name}'.")
+    if crs.isValid():
+        mem_layer.setCrs(crs)
+    return mem_layer, crs
 
 
 def _write_fallback_memory_layer(
@@ -635,20 +926,15 @@ def _write_fallback_memory_layer(
             "PyQGIS is required to write read-only fallback results to a memory layer."
         )
 
-    uri, crs = _memory_layer_uri(loaded)
-    mem_name = f"{loaded.layer_name}_Cleaned"
-    mem_layer = QgsVectorLayer(uri, mem_name, "memory")
-    if not mem_layer.isValid():
-        raise RuntimeError(f"Failed to initialize fallback memory layer '{mem_name}'.")
-    if crs.isValid():
-        mem_layer.setCrs(crs)
-
+    mem_layer, _crs = _create_fallback_memory_layer(loaded)
     provider = mem_layer.dataProvider()
     if loaded.is_qgis_layer and hasattr(loaded.source, "fields"):
-        qgs_fields = [QgsField(f) for f in loaded.source.fields()]
+        qgs_fields = [_clear_field_constraints(f) for f in loaded.source.fields()]
     else:
         qgs_fields = [
-            _make_qgs_field(name, _infer_field_kind(name, loaded.attributes))
+            _clear_field_constraints(
+                _make_qgs_field(name, _infer_field_kind(name, loaded.attributes))
+            )
             for name in loaded.field_names
         ]
     if qgs_fields:
@@ -657,6 +943,7 @@ def _write_fallback_memory_layer(
 
     mem_fields = mem_layer.fields()
     mem_field_names = [str(f.name()) for f in mem_fields]
+    target_wkb = int(mem_layer.wkbType()) if hasattr(mem_layer, "wkbType") else loaded.source_wkb_type
     out_features: list[Any] = []
 
     for idx, _fid in enumerate(loaded.fids):
@@ -674,9 +961,15 @@ def _write_fallback_memory_layer(
         else:
             qgs_geom = qgs_geometry_from_shapely(
                 new_geom,
-                target_wkb_type=loaded.source_wkb_type,
+                target_wkb_type=target_wkb,
                 preserve_curve_type=loaded.has_curves,
             )
+        qgs_geom = _coerce_qgs_geom_for_wkb(
+            qgs_geom,
+            new_geom,
+            target_wkb,
+            preserve_curve_type=loaded.has_curves,
+        )
 
         row_attrs = dict(loaded.attributes[idx])
         if recalc_attributes:
@@ -693,7 +986,7 @@ def _write_fallback_memory_layer(
 
         feat = QgsFeature(mem_fields)
         feat.setGeometry(qgs_geom)
-        feat.setAttributes([row_attrs.get(name) for name in mem_field_names])
+        feat.setAttributes([_sanitize_attr_val(row_attrs.get(name)) for name in mem_field_names])
         out_features.append(feat)
 
     for extra_geom, extra_attrs in new_features or ():
@@ -701,7 +994,13 @@ def _write_fallback_memory_layer(
             continue
         qgs_geom = qgs_geometry_from_shapely(
             extra_geom,
-            target_wkb_type=loaded.source_wkb_type,
+            target_wkb_type=target_wkb,
+            preserve_curve_type=loaded.has_curves,
+        )
+        qgs_geom = _coerce_qgs_geom_for_wkb(
+            qgs_geom,
+            extra_geom,
+            target_wkb,
             preserve_curve_type=loaded.has_curves,
         )
         row_attrs = dict(extra_attrs or {})
@@ -717,7 +1016,7 @@ def _write_fallback_memory_layer(
             )
         feat = QgsFeature(mem_fields)
         feat.setGeometry(qgs_geom)
-        feat.setAttributes([row_attrs.get(name) for name in mem_field_names])
+        feat.setAttributes([_sanitize_attr_val(row_attrs.get(name)) for name in mem_field_names])
         out_features.append(feat)
 
     if out_features:
@@ -786,6 +1085,7 @@ def _overwrite_qgs_layer(
             if fid_attrs:
                 attr_changes[fid] = fid_attrs
 
+    pk_names = _unique_pk_field_names(fields, loaded.driver)
     added_qgs_features: list[Any] = []
     for extra_geom, extra_attrs in new_features or ():
         if extra_geom is None or extra_geom.is_empty:
@@ -809,7 +1109,9 @@ def _overwrite_qgs_layer(
                 preserve_curve_type=loaded.has_curves,
             )
         )
-        feat.setAttributes([row_attrs.get(name) for name in loaded.field_names])
+        feat.setAttributes(
+            [None if name in pk_names else row_attrs.get(name) for name in loaded.field_names]
+        )
         added_qgs_features.append(feat)
     surviving += len(added_qgs_features)
 
@@ -840,9 +1142,73 @@ def _overwrite_qgs_layer(
                 raise RuntimeError("QgsVectorDataProvider.addFeatures failed.")
 
     layer.updateExtents()
-    provider.forceReload()
+    if hasattr(provider, "reloadData"):
+        provider.reloadData()
+    elif hasattr(provider, "forceReload"):
+        provider.forceReload()
     layer.triggerRepaint()
     return loaded.source_path or loaded.layer_name, surviving
+
+
+def _homogenize_gdf_for_driver(
+    out_gdf: Any,
+    geom_col: str,
+    driver: str,
+    suffix: str,
+    source_geom_type: str,
+) -> Any:
+    if driver not in ("ESRI Shapefile", "OpenFileGDB") and suffix not in (".shp", ".gdb"):
+        return out_gdf
+    if len(out_gdf) == 0:
+        return out_gdf
+
+    is_gdb = driver == "OpenFileGDB" or suffix == ".gdb"
+    src_lower = (source_geom_type or "").lower()
+    raw_geoms = list(out_gdf[geom_col])
+    geom_types = {g.geom_type for g in raw_geoms if g is not None and not g.is_empty}
+    if not geom_types:
+        return out_gdf
+
+    if geom_types <= {"Point", "MultiPoint"}:
+        need_multi = ("Point" in geom_types and "MultiPoint" in geom_types) or (
+            is_gdb and "multipoint" in src_lower
+        )
+        if not need_multi:
+            return out_gdf
+        fixed = [
+            MultiPoint([g]) if g is not None and not g.is_empty and g.geom_type == "Point" else g
+            for g in raw_geoms
+        ]
+    elif geom_types <= {"LineString", "MultiLineString"}:
+        need_multi = ("LineString" in geom_types and "MultiLineString" in geom_types) or (
+            is_gdb and "multiline" in src_lower
+        )
+        if not need_multi:
+            return out_gdf
+        fixed = [
+            MultiLineString([g])
+            if g is not None and not g.is_empty and g.geom_type == "LineString"
+            else g
+            for g in raw_geoms
+        ]
+    elif geom_types <= {"Polygon", "MultiPolygon"}:
+        need_multi = ("Polygon" in geom_types and "MultiPolygon" in geom_types) or (
+            is_gdb and ("multipolygon" in src_lower or "multisurface" in src_lower)
+        )
+        if not need_multi:
+            return out_gdf
+        fixed = [
+            MultiPolygon([g])
+            if g is not None and not g.is_empty and g.geom_type == "Polygon"
+            else g
+            for g in raw_geoms
+        ]
+    else:
+        return out_gdf
+
+    out_gdf = out_gdf.copy()
+    out_gdf[geom_col] = gpd.GeoSeries(fixed, index=out_gdf.index, crs=out_gdf.crs)
+    return out_gdf.set_geometry(geom_col)
 
 
 def _overwrite_file_path(
@@ -928,27 +1294,73 @@ def _overwrite_file_path(
 
     if driver == "OpenFileGDB" or suffix == ".gdb":
         layer_target = loaded.layer_uri_layername or loaded.layer_name
-        out_gdf.to_file(target_path, driver="OpenFileGDB", layer=layer_target)
-        return str(target_path), len(out_gdf)
+        with tempfile.TemporaryDirectory(
+            dir=str(target_path.parent),
+            prefix=".vdob_gdb_",
+            ignore_cleanup_errors=True,
+        ) as tmp_str:
+            tmp_dir = Path(tmp_str)
+            staged_gdb = tmp_dir / target_path.name
+            shutil.copytree(target_path, staged_gdb)
+
+            staged_geom_type = loaded.source_geom_type
+            with _preserve_ogr_nonlinear_flag():
+                if not staged_geom_type and HAS_PYOGRIO and pyogrio is not None:
+                    try:
+                        info = pyogrio.read_info(staged_gdb, layer=layer_target)
+                        staged_geom_type = str(info.get("geometry_type") or "")
+                    except Exception:
+                        staged_geom_type = ""
+
+                staged_gdf = _homogenize_gdf_for_driver(
+                    out_gdf, geom_col, driver, suffix, staged_geom_type
+                )
+                staged_gdf.to_file(staged_gdb, driver="OpenFileGDB", layer=layer_target)
+                gc.collect()
+
+                if HAS_PYOGRIO and pyogrio is not None:
+                    verify_info = pyogrio.read_info(staged_gdb, layer=layer_target)
+                    feat_count = int(verify_info.get("features", -1))
+                    if feat_count != len(staged_gdf):
+                        raise RuntimeError(
+                            f"Staged FileGDB verification failed for layer '{layer_target}': "
+                            f"expected {len(staged_gdf)} feature(s), found {feat_count}."
+                        )
+
+            backup_gdb = tmp_dir / f"{target_path.stem}_backup.gdb"
+            shutil.move(str(target_path), str(backup_gdb))
+            try:
+                shutil.move(str(staged_gdb), str(target_path))
+            except Exception:
+                if not target_path.exists() and backup_gdb.exists():
+                    shutil.move(str(backup_gdb), str(target_path))
+                raise
+
+        return str(target_path), len(staged_gdf)
+
+    out_gdf = _homogenize_gdf_for_driver(
+        out_gdf, geom_col, driver, suffix, loaded.source_geom_type
+    )
 
     with tempfile.TemporaryDirectory(dir=str(target_path.parent), prefix=".vdob_tmp_") as tmp_str:
         tmp_dir = Path(tmp_str)
         staged_path = tmp_dir / target_path.name
 
-        if driver == "GPKG" or suffix == ".gpkg":
-            out_gdf.to_file(
-                staged_path,
-                driver="GPKG",
-                layer=loaded.layer_uri_layername or loaded.layer_name,
-            )
-        elif driver == "ESRI Shapefile" or suffix == ".shp":
-            out_gdf.to_file(
-                staged_path,
-                driver="ESRI Shapefile",
-                encoding=loaded.encoding or "UTF-8",
-            )
-        else:
-            out_gdf.to_file(staged_path, driver=driver)
+        with _preserve_ogr_nonlinear_flag():
+            if driver == "GPKG" or suffix == ".gpkg":
+                out_gdf.to_file(
+                    staged_path,
+                    driver="GPKG",
+                    layer=loaded.layer_uri_layername or loaded.layer_name,
+                )
+            elif driver == "ESRI Shapefile" or suffix == ".shp":
+                out_gdf.to_file(
+                    staged_path,
+                    driver="ESRI Shapefile",
+                    encoding=loaded.encoding or "UTF-8",
+                )
+            else:
+                out_gdf.to_file(staged_path, driver=driver)
 
         if driver == "ESRI Shapefile" or suffix == ".shp":
             stem = target_path.stem
@@ -1147,14 +1559,18 @@ def commit_metric_geometries(
             any_changed = True
 
     if not any_changed:
+        _release_owned_qgs_layer(loaded)
         return loaded.source_path or loaded.layer_name, len(loaded.fids), 0.0
 
-    out_path, features_after = atomic_overwrite_vector_source(
-        loaded=loaded,
-        new_geometries_source=source_geoms,
-        metric_areas_perims=areas_perims,
-        recalc_attributes=recalc_attributes,
-        new_features=new_features_source,
-        modified_flags=computed_flags,
-    )
+    try:
+        out_path, features_after = atomic_overwrite_vector_source(
+            loaded=loaded,
+            new_geometries_source=source_geoms,
+            metric_areas_perims=areas_perims,
+            recalc_attributes=recalc_attributes,
+            new_features=new_features_source,
+            modified_flags=computed_flags,
+        )
+    finally:
+        _release_owned_qgs_layer(loaded)
     return out_path, features_after, float(area_changed_m2)

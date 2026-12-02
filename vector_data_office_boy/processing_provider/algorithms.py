@@ -68,6 +68,8 @@ class _BaseOfficeBoyAlgorithm(QgsProcessingAlgorithm):
     FIXED_COUNT = "FIXED_COUNT"
     ADD_STYLED_LAYER = "ADD_STYLED_LAYER"
     RECALC_ATTRS = "RECALC_ATTRS"
+    SELECTED_ONLY = "SELECTED_ONLY"
+    CURVE_CHORD_TOL_M = "CURVE_CHORD_TOL_M"
 
     _alg_name: str = ""
     _display_name: str = ""
@@ -139,6 +141,26 @@ class _BaseOfficeBoyAlgorithm(QgsProcessingAlgorithm):
                 self.INPUT,
                 "Input Polygon Layer",
                 [QgsProcessing.SourceType.TypeVectorPolygon],
+            )
+        )
+
+    def _add_common_execution_params(self) -> None:
+        """Register selected-only filtering and curve chord approximation tolerance."""
+        self.addParameter(
+            QgsProcessingParameterBoolean(
+                self.SELECTED_ONLY,
+                "Process selected features only",
+                defaultValue=False,
+            )
+        )
+        self.addParameter(
+            QgsProcessingParameterNumber(
+                self.CURVE_CHORD_TOL_M,
+                "Curve Chord Tolerance (m)",
+                type=QgsProcessingParameterNumber.Type.Double,
+                defaultValue=0.005,
+                minValue=0.0001,
+                maxValue=5.0,
             )
         )
 
@@ -396,6 +418,7 @@ class ScanRingSelfIntersectionsAlgorithm(_BaseOfficeBoyAlgorithm):
                 maxValue=45.0,
             )
         )
+        self._add_common_execution_params()
         self._register_scan_outputs("Self-Intersection Errors (Orange)")
 
     def processAlgorithm(
@@ -407,9 +430,13 @@ class ScanRingSelfIntersectionsAlgorithm(_BaseOfficeBoyAlgorithm):
         """Run self-intersection diagnostic scan."""
         prune_spikes = self.parameterAsBool(parameters, self.PRUNE_SPIKES, context)
         spike_angle = self.parameterAsDouble(parameters, self.SPIKE_ANGLE, context)
+        selected_only = self.parameterAsBool(parameters, self.SELECTED_ONLY, context)
+        curve_chord_tol_m = self.parameterAsDouble(parameters, self.CURVE_CHORD_TOL_M, context)
         cfg = build_self_intersection_config(
             prune_spikes=prune_spikes,
             spike_angle=spike_angle,
+            selected_only=selected_only,
+            curve_chord_tol_m=curve_chord_tol_m,
         )
         return self._run_scan(parameters, context, feedback, scan_ring_self_intersections, cfg)
 
@@ -452,6 +479,7 @@ class ScanOverlapsAlgorithm(_BaseOfficeBoyAlgorithm):
                 defaultValue=False,
             )
         )
+        self._add_common_execution_params()
         self._register_scan_outputs("Overlap Errors (Red)")
 
     def processAlgorithm(
@@ -463,10 +491,14 @@ class ScanOverlapsAlgorithm(_BaseOfficeBoyAlgorithm):
         """Run overlap diagnostic scan."""
         min_area = self.parameterAsDouble(parameters, self.MIN_OVERLAP_AREA, context)
         include_micro = self.parameterAsBool(parameters, self.INCLUDE_MICRO_OVERLAPS, context)
+        selected_only = self.parameterAsBool(parameters, self.SELECTED_ONLY, context)
+        curve_chord_tol_m = self.parameterAsDouble(parameters, self.CURVE_CHORD_TOL_M, context)
         cfg = build_overlap_config(
             rule_index=0,
             min_overlap_area=min_area,
             include_micro_overlap=include_micro,
+            selected_only=selected_only,
+            curve_chord_tol_m=curve_chord_tol_m,
         )
         return self._run_scan(parameters, context, feedback, scan_overlaps, cfg)
 
@@ -490,6 +522,7 @@ class ScanInternalGapsAlgorithm(_BaseOfficeBoyAlgorithm):
         if not QGIS_AVAILABLE:
             return
         self._add_common_input_layer_param()
+        self._add_common_execution_params()
         self._register_scan_outputs("Internal Gap Errors (Purple)")
 
     def processAlgorithm(
@@ -499,7 +532,13 @@ class ScanInternalGapsAlgorithm(_BaseOfficeBoyAlgorithm):
         feedback: Any,
     ) -> dict[str, Any]:
         """Run internal gap diagnostic scan."""
-        cfg = build_gap_config(rule_index=0)
+        selected_only = self.parameterAsBool(parameters, self.SELECTED_ONLY, context)
+        curve_chord_tol_m = self.parameterAsDouble(parameters, self.CURVE_CHORD_TOL_M, context)
+        cfg = build_gap_config(
+            rule_index=0,
+            selected_only=selected_only,
+            curve_chord_tol_m=curve_chord_tol_m,
+        )
         return self._run_scan(parameters, context, feedback, scan_internal_gaps, cfg)
 
 
@@ -567,6 +606,7 @@ class ScanSliversAlgorithm(_BaseOfficeBoyAlgorithm):
                 maxValue=1000000.0,
             )
         )
+        self._add_common_execution_params()
         self._register_scan_outputs("Sliver Errors (Yellow)")
 
     def processAlgorithm(
@@ -580,12 +620,16 @@ class ScanSliversAlgorithm(_BaseOfficeBoyAlgorithm):
         sliver_pp = self.parameterAsDouble(parameters, self.SLIVER_PP, context)
         sliver_max_area_pp = self.parameterAsDouble(parameters, self.SLIVER_MAX_AREA_PP, context)
         part_min_area = self.parameterAsDouble(parameters, self.PART_MIN_AREA, context)
+        selected_only = self.parameterAsBool(parameters, self.SELECTED_ONLY, context)
+        curve_chord_tol_m = self.parameterAsDouble(parameters, self.CURVE_CHORD_TOL_M, context)
         cfg = build_sliver_config(
             sliver_area=sliver_area,
             sliver_pp=sliver_pp,
             sliver_max_area_pp=sliver_max_area_pp,
             part_min_area=part_min_area,
             rule_index=0,
+            selected_only=selected_only,
+            curve_chord_tol_m=curve_chord_tol_m,
         )
         return self._run_scan(parameters, context, feedback, scan_slivers, cfg)
 
@@ -629,6 +673,7 @@ class FixRingSelfIntersectionsAlgorithm(_BaseOfficeBoyAlgorithm):
                 maxValue=45.0,
             )
         )
+        self._add_common_execution_params()
         self._register_fix_outputs()
 
     def processAlgorithm(
@@ -641,10 +686,14 @@ class FixRingSelfIntersectionsAlgorithm(_BaseOfficeBoyAlgorithm):
         prune_spikes = self.parameterAsBool(parameters, self.PRUNE_SPIKES, context)
         spike_angle = self.parameterAsDouble(parameters, self.SPIKE_ANGLE, context)
         recalc_attrs = self.parameterAsBool(parameters, self.RECALC_ATTRS, context)
+        selected_only = self.parameterAsBool(parameters, self.SELECTED_ONLY, context)
+        curve_chord_tol_m = self.parameterAsDouble(parameters, self.CURVE_CHORD_TOL_M, context)
         cfg = build_self_intersection_config(
             prune_spikes=prune_spikes,
             spike_angle=spike_angle,
             recalc_attrs=recalc_attrs,
+            selected_only=selected_only,
+            curve_chord_tol_m=curve_chord_tol_m,
         )
         return self._run_fix(parameters, context, feedback, fix_ring_self_intersections, cfg)
 
@@ -697,6 +746,7 @@ class FixOverlapsAlgorithm(_BaseOfficeBoyAlgorithm):
                 defaultValue=False,
             )
         )
+        self._add_common_execution_params()
         self._register_fix_outputs()
 
     def processAlgorithm(
@@ -710,11 +760,15 @@ class FixOverlapsAlgorithm(_BaseOfficeBoyAlgorithm):
         min_area = self.parameterAsDouble(parameters, self.MIN_OVERLAP_AREA, context)
         include_micro = self.parameterAsBool(parameters, self.INCLUDE_MICRO_OVERLAPS, context)
         recalc_attrs = self.parameterAsBool(parameters, self.RECALC_ATTRS, context)
+        selected_only = self.parameterAsBool(parameters, self.SELECTED_ONLY, context)
+        curve_chord_tol_m = self.parameterAsDouble(parameters, self.CURVE_CHORD_TOL_M, context)
         cfg = build_overlap_config(
             rule_index=rule_idx,
             min_overlap_area=min_area,
             include_micro_overlap=include_micro,
             recalc_attrs=recalc_attrs,
+            selected_only=selected_only,
+            curve_chord_tol_m=curve_chord_tol_m,
         )
         return self._run_fix(parameters, context, feedback, fix_overlaps, cfg)
 
@@ -748,6 +802,7 @@ class FixInternalGapsAlgorithm(_BaseOfficeBoyAlgorithm):
                 defaultValue=0,
             )
         )
+        self._add_common_execution_params()
         self._register_fix_outputs()
 
     def processAlgorithm(
@@ -759,7 +814,14 @@ class FixInternalGapsAlgorithm(_BaseOfficeBoyAlgorithm):
         """Run in-place internal gap fill."""
         rule_idx = self.parameterAsEnum(parameters, self.GAP_RULE, context)
         recalc_attrs = self.parameterAsBool(parameters, self.RECALC_ATTRS, context)
-        cfg = build_gap_config(rule_index=rule_idx, recalc_attrs=recalc_attrs)
+        selected_only = self.parameterAsBool(parameters, self.SELECTED_ONLY, context)
+        curve_chord_tol_m = self.parameterAsDouble(parameters, self.CURVE_CHORD_TOL_M, context)
+        cfg = build_gap_config(
+            rule_index=rule_idx,
+            recalc_attrs=recalc_attrs,
+            selected_only=selected_only,
+            curve_chord_tol_m=curve_chord_tol_m,
+        )
         return self._run_fix(parameters, context, feedback, fix_internal_gaps, cfg)
 
 
@@ -836,6 +898,7 @@ class FixSliversAlgorithm(_BaseOfficeBoyAlgorithm):
                 defaultValue=0,
             )
         )
+        self._add_common_execution_params()
         self._register_fix_outputs()
 
     def processAlgorithm(
@@ -851,6 +914,8 @@ class FixSliversAlgorithm(_BaseOfficeBoyAlgorithm):
         part_min_area = self.parameterAsDouble(parameters, self.PART_MIN_AREA, context)
         rule_idx = self.parameterAsEnum(parameters, self.SLIVER_RULE, context)
         recalc_attrs = self.parameterAsBool(parameters, self.RECALC_ATTRS, context)
+        selected_only = self.parameterAsBool(parameters, self.SELECTED_ONLY, context)
+        curve_chord_tol_m = self.parameterAsDouble(parameters, self.CURVE_CHORD_TOL_M, context)
         cfg = build_sliver_config(
             sliver_area=sliver_area,
             sliver_pp=sliver_pp,
@@ -858,6 +923,8 @@ class FixSliversAlgorithm(_BaseOfficeBoyAlgorithm):
             part_min_area=part_min_area,
             rule_index=rule_idx,
             recalc_attrs=recalc_attrs,
+            selected_only=selected_only,
+            curve_chord_tol_m=curve_chord_tol_m,
         )
         return self._run_fix(parameters, context, feedback, fix_slivers, cfg)
 
