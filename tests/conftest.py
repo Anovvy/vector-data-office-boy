@@ -14,7 +14,7 @@ from shapely.geometry import MultiPolygon, Polygon, box
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 DATA_TEST_DIR = REPO_ROOT / "data_test"
-BENCHMARK_SHP = DATA_TEST_DIR / "vector_data_test.shp"
+BENCHMARK_SHP = DATA_TEST_DIR / "demo_data_polygon.shp"
 
 
 def compute_sha256(file_path: Path) -> str:
@@ -27,7 +27,7 @@ def compute_sha256(file_path: Path) -> str:
 
 
 def temp_vector_data_test_shp(tmp_path: Path) -> Path:
-    """Copy data_test/vector_data_test.* into tmp_path and verify source immutability."""
+    """Copy data_test/demo_data_polygon.* into tmp_path and verify source immutability."""
     if not BENCHMARK_SHP.is_file():
         raise FileNotFoundError(f"Benchmark shapefile not found: {BENCHMARK_SHP}")
 
@@ -35,24 +35,24 @@ def temp_vector_data_test_shp(tmp_path: Path) -> Path:
     dest_dir = tmp_path / "benchmark_copy"
     dest_dir.mkdir(parents=True, exist_ok=True)
 
-    for src_file in sorted(DATA_TEST_DIR.glob("vector_data_test.*")):
+    for src_file in sorted(DATA_TEST_DIR.glob("demo_data_polygon.*")):
         if src_file.name.lower().endswith((".sr.lock", ".lck")):
             continue
         shutil.copy2(src_file, dest_dir / src_file.name)
 
     after_hash = compute_sha256(BENCHMARK_SHP)
     assert after_hash == before_hash, "Original benchmark shapefile SHA-256 changed during copy!"
-    return dest_dir / "vector_data_test.shp"
+    return dest_dir / "demo_data_polygon.shp"
 
 
 @pytest.fixture
 def isolated_benchmark_shp(tmp_path: Path) -> Iterator[Path]:
-    """Provide an isolated temp copy of data_test/vector_data_test.shp and assert immutability."""
+    """Provide an isolated temp copy of data_test/demo_data_polygon.shp and assert immutability."""
     before_hash = compute_sha256(BENCHMARK_SHP)
     copied_shp = temp_vector_data_test_shp(tmp_path)
     yield copied_shp
     assert compute_sha256(BENCHMARK_SHP) == before_hash, (
-        "Original data_test/vector_data_test.shp was modified during test execution!"
+        "Original data_test/demo_data_polygon.shp was modified during test execution!"
     )
 
 

@@ -7,7 +7,7 @@ from typing import TYPE_CHECKING, Any
 if TYPE_CHECKING:
     from .plugin import VectorDataOfficeBoyPlugin
 
-__version__ = "1.0.3"
+__version__ = "1.1.0"
 __all__ = ["classFactory", "__version__"]
 
 

@@ -46,7 +46,7 @@ def _build_system_instruction(agent_md_text: str) -> str:
         "charter (AGENT.md) and GIS software engineering best practices:\n"
         "1. Language & Zero-Emoji Policy: Verify all files in the repository are 100% "
         "English and contain zero emojis.\n"
-        "2. Scope & Role Charter: Check that tests do not mutate data_test/vector_data_test.shp, "
+        "2. Scope & Role Charter: Check that tests do not mutate data_test/demo_data_polygon.shp, "
         "Qt Designer .ui files use standard Qt5 widgets only, and core fixes preserve outer dataset "
         "boundaries during gap filling.\n"
         "3. Code Quality & Safety: Check for bare except clauses, unsafe file overwrites, missing "

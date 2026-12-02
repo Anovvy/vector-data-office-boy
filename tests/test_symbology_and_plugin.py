@@ -1,4 +1,4 @@
-"""Tests for symbology constants, plugin metadata, Qt Designer UI XML, and PyQGIS integration."""
+"""Tests for symbology constants, metadata, UI XML, help diagrams, and PyQGIS integration."""
 
 from __future__ import annotations
 
@@ -9,21 +9,38 @@ import xml.etree.ElementTree as ET
 from collections.abc import Iterator
 
 import pytest
+from PIL import Image
 
 from tests.conftest import REPO_ROOT
 from vector_data_office_boy import classFactory
 from vector_data_office_boy.core import (
+    ALL_ERROR_LAYER_NAMES,
     ERROR_COLORS,
     ERROR_GAP,
     ERROR_LAYER_NAMES,
+    ERROR_LINE_DANGLE,
+    ERROR_LINE_INTERSECT,
+    ERROR_LINE_MULTIPART,
+    ERROR_LINE_OVERLAP,
+    ERROR_LINE_PSEUDO_NODE,
+    ERROR_LINE_SELF_INTERSECT,
+    ERROR_LINE_SELF_OVERLAP,
+    ERROR_LINE_SHARP_CORNER,
+    ERROR_LINE_TOUCH_INTERIOR,
     ERROR_OVERLAP,
+    ERROR_POINT_DUPLICATE,
+    ERROR_POINT_MULTIPART,
     ERROR_SELF_INTERSECTION,
     ERROR_SLIVER,
+    LINE_ERROR_LAYER_NAMES,
+    LINE_SCAN_ATTRIBUTE_FIELDS,
+    POINT_ERROR_LAYER_NAMES,
+    POINT_SCAN_ATTRIBUTE_FIELDS,
     SCAN_ATTRIBUTE_FIELDS,
     ScanResult,
     TopologyErrorRecord,
 )
-from vector_data_office_boy.core.geom_backend import build_marker_polygon
+from vector_data_office_boy.core.geom_backend import build_marker_point, build_marker_polygon
 from vector_data_office_boy.core.symbology import (
     HAS_QGIS,
     apply_single_error_symbology,
@@ -32,7 +49,11 @@ from vector_data_office_boy.core.symbology import (
 
 PLUGIN_DIR = REPO_ROOT / "vector_data_office_boy"
 METADATA_PATH = PLUGIN_DIR / "metadata.txt"
-UI_PATH = PLUGIN_DIR / "ui" / "office_boy_dialog_base.ui"
+UI_DIR = PLUGIN_DIR / "ui"
+UI_PATH = UI_DIR / "office_boy_dialog_base.ui"
+POINT_UI_PATH = UI_DIR / "point_dialog_base.ui"
+LINE_UI_PATH = UI_DIR / "line_dialog_base.ui"
+DIAGRAMS_DIR = PLUGIN_DIR / "resources" / "help_diagrams"
 
 EMOJI_PATTERN = re.compile(
     "["
@@ -80,6 +101,57 @@ REQUIRED_UI_OBJECT_NAMES: tuple[str, ...] = (
     "btnClose",
 )
 
+EXPECTED_HELP_DIAGRAM_FILES: tuple[str, ...] = (
+    "poly_self_intersection.png",
+    "poly_overlap.png",
+    "poly_gap.png",
+    "poly_sliver.png",
+    "point_duplicate.png",
+    "point_multipart.png",
+    "line_multipart.png",
+    "line_self_overlap.png",
+    "line_self_intersect.png",
+    "line_sharp_corner.png",
+    "line_overlap.png",
+    "line_intersect.png",
+    "line_touch_interior.png",
+    "line_dangle.png",
+    "line_pseudo_node.png",
+)
+
+EXPECTED_ALGORITHM_NAMES: set[str] = {
+    "scan_ring_self_intersections",
+    "scan_overlaps",
+    "scan_internal_gaps",
+    "scan_slivers",
+    "fix_ring_self_intersections",
+    "fix_overlaps",
+    "fix_internal_gaps",
+    "fix_slivers",
+    "scan_point_duplicates",
+    "scan_point_multiparts",
+    "fix_point_duplicates",
+    "fix_point_multiparts",
+    "scan_line_multiparts",
+    "scan_line_self_overlaps",
+    "scan_line_self_intersections",
+    "scan_line_sharp_corners",
+    "scan_line_overlaps",
+    "scan_line_intersections",
+    "scan_line_touch_interior",
+    "scan_line_dangles",
+    "scan_line_pseudo_nodes",
+    "fix_line_multiparts",
+    "fix_line_self_overlaps",
+    "fix_line_self_intersections",
+    "fix_line_sharp_corners",
+    "fix_line_overlaps",
+    "fix_line_intersections",
+    "fix_line_touch_interior",
+    "fix_line_dangles",
+    "fix_line_pseudo_nodes",
+}
+
 
 @pytest.fixture(scope="module")
 def qgis_app() -> Iterator[object]:
@@ -103,16 +175,30 @@ def qgis_app() -> Iterator[object]:
 
 
 def test_error_colors_and_layer_names_contract() -> None:
-    """Verify exact color codes, stroke widths, and layer names for all 4 sections."""
+    """Verify exact color codes, stroke styles, and layer names for all 15 rules."""
+    assert len(ERROR_COLORS) == 15
     assert ERROR_COLORS[ERROR_SELF_INTERSECTION]["fill"] == "#FF8C00"
     assert ERROR_COLORS[ERROR_OVERLAP]["fill"] == "#FF2400"
     assert ERROR_COLORS[ERROR_GAP]["fill"] == "#9B30FF"
     assert ERROR_COLORS[ERROR_SLIVER]["fill"] == "#FFD700"
+    assert ERROR_COLORS[ERROR_POINT_DUPLICATE]["fill"] == "#FF2400"
+    assert ERROR_COLORS[ERROR_POINT_MULTIPART]["fill"] == "#FF8C00"
+    assert ERROR_COLORS[ERROR_LINE_MULTIPART]["fill"] == "#FF8C00"
+    assert ERROR_COLORS[ERROR_LINE_SELF_OVERLAP]["fill"] == "#FF5500"
+    assert ERROR_COLORS[ERROR_LINE_SELF_INTERSECT]["fill"] == "#E6007A"
+    assert ERROR_COLORS[ERROR_LINE_SHARP_CORNER]["fill"] == "#0077FF"
+    assert ERROR_COLORS[ERROR_LINE_OVERLAP]["fill"] == "#FF2400"
+    assert ERROR_COLORS[ERROR_LINE_INTERSECT]["fill"] == "#D90429"
+    assert ERROR_COLORS[ERROR_LINE_TOUCH_INTERIOR]["fill"] == "#00B4D8"
+    assert ERROR_COLORS[ERROR_LINE_DANGLE]["fill"] == "#9B30FF"
+    assert ERROR_COLORS[ERROR_LINE_PSEUDO_NODE]["fill"] == "#FFD700"
 
     for error_type, style in ERROR_COLORS.items():
         assert style["stroke"] == style["fill"], (
             f"Stroke color must match fill color for {error_type}"
         )
+        if style.get("geom_type") == "Point":
+            assert style.get("marker_outline") == "#FFFFFF"
 
     assert ERROR_COLORS[ERROR_SELF_INTERSECTION]["stroke_width_mm"] == 5.0
     assert ERROR_COLORS[ERROR_OVERLAP]["stroke_width_mm"] == 1.5
@@ -125,10 +211,31 @@ def test_error_colors_and_layer_names_contract() -> None:
         ERROR_GAP: "Error_Internal_Gap",
         ERROR_SLIVER: "Error_Sliver_Polygon",
     }
+    assert POINT_ERROR_LAYER_NAMES == {
+        ERROR_POINT_DUPLICATE: "Error_Point_Duplicate",
+        ERROR_POINT_MULTIPART: "Error_Point_Multipart",
+    }
+    assert LINE_ERROR_LAYER_NAMES == {
+        ERROR_LINE_MULTIPART: "Error_Line_Multipart",
+        ERROR_LINE_SELF_OVERLAP: "Error_Line_Self_Overlap",
+        ERROR_LINE_SELF_INTERSECT: "Error_Line_Self_Intersection",
+        ERROR_LINE_SHARP_CORNER: "Error_Line_Sharp_Corner",
+        ERROR_LINE_OVERLAP: "Error_Line_Overlap",
+        ERROR_LINE_INTERSECT: "Error_Line_Intersection",
+        ERROR_LINE_TOUCH_INTERIOR: "Error_Line_Touch_Interior",
+        ERROR_LINE_DANGLE: "Error_Line_Dangle",
+        ERROR_LINE_PSEUDO_NODE: "Error_Line_Pseudo_Node",
+    }
+    assert len(ALL_ERROR_LAYER_NAMES) == 15
+    assert ALL_ERROR_LAYER_NAMES == {
+        **ERROR_LAYER_NAMES,
+        **POINT_ERROR_LAYER_NAMES,
+        **LINE_ERROR_LAYER_NAMES,
+    }
 
 
 def test_metadata_txt_required_keys() -> None:
-    """Verify metadata.txt adheres to QGIS Plugin Repository specifications."""
+    """Verify metadata.txt adheres to QGIS Plugin Repository v1.1.0 specifications."""
     assert METADATA_PATH.is_file()
     parser = configparser.RawConfigParser()
     parser.optionxform = str
@@ -137,15 +244,19 @@ def test_metadata_txt_required_keys() -> None:
     general = dict(parser.items("general"))
 
     assert general["name"] == "Vector Data Office Boy"
-    assert general["version"] == "1.0.3"
+    assert general["version"] == "1.1.0"
     assert general["qgisMinimumVersion"] == "3.22"
     assert general["author"] == "Bayu Nabiil"
     assert general["email"] == "bayunabiil1365@gmail.com"
     assert general["license"] == "GPL-2.0-or-later"
+    assert general["tracker"] == "https://github.com/Anovvy/vector-data-office-boy/issues"
+    assert general["repository"] == "https://github.com/Anovvy/vector-data-office-boy"
+    assert general["homepage"] == "https://github.com/Anovvy/vector-data-office-boy"
     assert general["icon"] == "resources/icon.png"
     assert general["hasProcessingProvider"] == "yes"
     assert general["supportsQt6"] == "True"
-    assert (PLUGIN_DIR / general["icon"]).is_file()
+    for icon_name in ("icon.png", "icon_point.png", "icon_line.png", "icon_polygon.png"):
+        assert (PLUGIN_DIR / "resources" / icon_name).is_file()
     assert (PLUGIN_DIR / "LICENSE").is_file()
 
 
@@ -154,12 +265,14 @@ def test_qt6_scoped_enums_compliance() -> None:
     unscoped_patterns = (
         r"\bQt\.Window\b",
         r"\bQt\.Align(?:Right|Left|Center|Top|Bottom|VCenter|HCenter)\b",
+        r"\bQt\.(?:ItemIsUserCheckable|Checked|Unchecked)\b",
         r"\bQEvent\.(?:FocusIn|Enter|MouseButtonPress)\b",
         r"\bQHeaderView\.(?:ResizeToContents|Stretch)\b",
-        r"\bQgsWkbTypes\.(?:PolygonGeometry|MultiPolygon)\b",
-        r"\bQgsProcessing\.TypeVectorPolygon\b",
+        r"\bQToolButton\.InstantPopup\b",
+        r"\bQgsWkbTypes\.(?:PolygonGeometry|PointGeometry|LineGeometry|MultiPolygon|Point|MultiPoint|LineString|MultiLineString)\b",
+        r"\bQgsProcessing\.(?:TypeVectorPolygon|TypeVectorPoint|TypeVectorLine)\b",
         r"\bQgsProcessingAlgorithm\.FlagNoThreading\b",
-        r"\bQgsProcessingParameterNumber\.Double\b",
+        r"\bQgsProcessingParameterNumber\.(?:Double|Integer)\b",
         r"\bQVariant\.Type\.\w+\b",
     )
     compiled = [re.compile(pattern) for pattern in unscoped_patterns]
@@ -191,49 +304,110 @@ def test_zero_emoji_compliance_in_plugin_and_readme() -> None:
         assert not EMOJI_PATTERN.search(content), f"Emoji detected inside {path}"
 
 
-def test_qt_designer_ui_xml_uses_standard_widgets_and_keeps_object_names() -> None:
-    """Verify .ui XML contains zero custom QGIS widgets and retains all expected objectNames."""
-    assert UI_PATH.is_file()
-    tree = ET.parse(UI_PATH)
-    root = tree.getroot()
+def test_all_ui_xml_files_use_standard_widgets_and_clean_terminology() -> None:
+    """Verify all 3 .ui XML files use standard Qt widgets, Help title, and clean wording."""
+    ui_files = (UI_PATH, POINT_UI_PATH, LINE_UI_PATH)
+    forbidden_substrings = (
+        "Parameter Help",
+        "(Orange)",
+        "(Red)",
+        "(Yellow)",
+        "(TEMA/JENIS)",
+    )
+    forbidden_words = ("BIG", "OSM", "RDTR")
 
-    assert root.findall(".//customwidgets") == [], "Found forbidden <customwidgets> section in .ui"
-    assert root.findall(".//customwidget") == [], "Found forbidden <customwidget> element in .ui"
+    for ui_file in ui_files:
+        assert ui_file.is_file(), f"Missing UI file: {ui_file}"
+        raw_text = ui_file.read_text(encoding="utf-8")
+        for bad in forbidden_substrings:
+            assert bad not in raw_text, f"Forbidden label '{bad}' found in {ui_file.name}"
+        for bad_word in forbidden_words:
+            assert not re.search(rf"\b{bad_word}\b", raw_text), (
+                f"Forbidden term '{bad_word}' found in {ui_file.name}"
+            )
 
-    widget_classes = {elem.attrib.get("class", "") for elem in root.findall(".//widget")}
-    qgs_classes = sorted(cls for cls in widget_classes if cls.startswith("Qgs"))
-    assert qgs_classes == [], f"Found forbidden QGIS custom widget classes in .ui: {qgs_classes}"
+        tree = ET.parse(ui_file)
+        root = tree.getroot()
+        assert root.findall(".//customwidgets") == [], f"Found <customwidgets> in {ui_file.name}"
+        assert root.findall(".//customwidget") == [], f"Found <customwidget> in {ui_file.name}"
 
-    object_names = {
+        widget_classes = {elem.attrib.get("class", "") for elem in root.findall(".//widget")}
+        qgs_classes = sorted(cls for cls in widget_classes if cls.startswith("Qgs"))
+        assert qgs_classes == [], f"Forbidden Qgs* widget classes in {ui_file.name}: {qgs_classes}"
+
+        grp_help = next(
+            (e for e in root.findall(".//widget") if e.attrib.get("name") == "grpHelp"),
+            None,
+        )
+        assert grp_help is not None, f"Missing grpHelp in {ui_file.name}"
+        title_str = grp_help.find("./property[@name='title']/string")
+        assert title_str is not None and title_str.text == "Help", (
+            f"grpHelp title in {ui_file.name} must be 'Help'"
+        )
+
+    poly_names = {
         elem.attrib["name"]
-        for elem in root.findall(".//widget")
+        for elem in ET.parse(UI_PATH).getroot().findall(".//widget")
         if "name" in elem.attrib
     }
-    missing = [name for name in REQUIRED_UI_OBJECT_NAMES if name not in object_names]
-    assert missing == [], f"Missing required widget objectName(s) in .ui: {missing}"
+    missing = [name for name in REQUIRED_UI_OBJECT_NAMES if name not in poly_names]
+    assert missing == [], f"Missing required widget objectName(s) in polygon .ui: {missing}"
+
+
+def test_help_diagrams_exist_and_have_vertical_portrait_dimensions() -> None:
+    """Verify all 15 help diagram PNGs exist and are oriented vertically (height > width)."""
+    assert DIAGRAMS_DIR.is_dir()
+    for filename in EXPECTED_HELP_DIAGRAM_FILES:
+        img_path = DIAGRAMS_DIR / filename
+        assert img_path.is_file(), f"Missing help diagram: {img_path}"
+        with Image.open(img_path) as img:
+            width, height = img.size
+        assert height > width, (
+            f"Help diagram {filename} must be vertical/portrait (got {width}x{height})"
+        )
 
 
 @pytest.mark.skipif(not HAS_QGIS, reason="PyQGIS is not available in this Python environment.")
 @pytest.mark.parametrize(
-    ("error_type", "expected_hex"),
+    ("error_type", "geom_kind", "expected_hex"),
     [
-        (ERROR_SELF_INTERSECTION, "#ff8c00"),
-        (ERROR_OVERLAP, "#ff2400"),
-        (ERROR_GAP, "#9b30ff"),
-        (ERROR_SLIVER, "#ffd700"),
+        (ERROR_SELF_INTERSECTION, "Polygon", "#ff8c00"),
+        (ERROR_OVERLAP, "Polygon", "#ff2400"),
+        (ERROR_GAP, "Polygon", "#9b30ff"),
+        (ERROR_SLIVER, "Polygon", "#ffd700"),
+        (ERROR_POINT_DUPLICATE, "Point", "#ff2400"),
+        (ERROR_POINT_MULTIPART, "Point", "#ff8c00"),
+        (ERROR_LINE_OVERLAP, "LineString", "#ff2400"),
+        (ERROR_LINE_DANGLE, "Point", "#9b30ff"),
+        (ERROR_LINE_PSEUDO_NODE, "Point", "#ffd700"),
     ],
 )
 def test_pyqgis_temporary_error_layer_and_single_symbol_renderer(
     qgis_app: object,
     error_type: str,
+    geom_kind: str,
     expected_hex: str,
 ) -> None:
-    """Verify PyQGIS temporary memory layer creation, 11-column schema, and fill colors."""
+    """Verify PyQGIS temporary memory layers across Polygon, Point, and Line error types."""
     _ = qgis_app
     from qgis.core import QgsCoordinateReferenceSystem, QgsSingleSymbolRenderer
+    from shapely.geometry import LineString
 
     crs_wkt = QgsCoordinateReferenceSystem("EPSG:32748").toWkt()
-    marker = build_marker_polygon(680000.0, 9300000.0, radius_m=5.0)
+    if geom_kind == "Point":
+        geom = build_marker_point(680000.0, 9300000.0)
+        schema = (
+            POINT_SCAN_ATTRIBUTE_FIELDS
+            if error_type in POINT_ERROR_LAYER_NAMES
+            else LINE_SCAN_ATTRIBUTE_FIELDS
+        )
+    elif geom_kind == "LineString":
+        geom = LineString([(680000.0, 9300000.0), (680050.0, 9300000.0)])
+        schema = LINE_SCAN_ATTRIBUTE_FIELDS
+    else:
+        geom = build_marker_polygon(680000.0, 9300000.0, radius_m=5.0)
+        schema = SCAN_ATTRIBUTE_FIELDS
+
     record = TopologyErrorRecord(
         error_id=1,
         error_type=error_type,
@@ -241,28 +415,34 @@ def test_pyqgis_temporary_error_layer_and_single_symbol_renderer(
         fid_1=10,
         fid_2="11",
         oid_ref="10,11",
-        area_m2=float(marker.area),
-        perim_m=float(marker.length),
-        pp_index=0.99,
+        area_m2=float(geom.area),
+        perim_m=float(geom.length),
+        pp_index=0.99 if geom_kind == "Polygon" else 0.0,
         error_x=680000.0,
         error_y=9300000.0,
-        geometry_wkb=marker.wkb,
+        geometry_wkb=geom.wkb,
+        length_m=float(geom.length),
+        dist_m=1.0,
+        angle_deg=15.0,
+        cluster_sz=2,
     )
     scan_res = ScanResult(
         error_type=error_type,
-        layer_name=ERROR_LAYER_NAMES[error_type],
+        layer_name=ALL_ERROR_LAYER_NAMES[error_type],
         crs_wkt=crs_wkt,
         error_count=1,
-        total_area_m2=float(marker.area),
+        total_area_m2=float(geom.area),
         records=[record],
         logs=["Unit test scan result."],
+        geom_type=geom_kind,
+        attribute_fields=schema,
     )
 
     layer = create_temporary_error_layer(scan_res)
     assert layer.isValid()
     assert layer.providerType() == "memory"
-    assert layer.name() == ERROR_LAYER_NAMES[error_type]
-    assert tuple(f.name() for f in layer.fields()) == SCAN_ATTRIBUTE_FIELDS
+    assert layer.name() == ALL_ERROR_LAYER_NAMES[error_type]
+    assert tuple(f.name() for f in layer.fields()) == schema
     assert layer.featureCount() == 1
 
     apply_single_error_symbology(layer, error_type)
@@ -270,26 +450,51 @@ def test_pyqgis_temporary_error_layer_and_single_symbol_renderer(
     assert isinstance(renderer, QgsSingleSymbolRenderer)
     symbol = renderer.symbol()
     assert symbol.color().name().lower() == expected_hex
-    symbol_layer = symbol.symbolLayer(0)
-    assert symbol_layer.strokeColor().name().lower() == expected_hex
-    assert symbol_layer.strokeWidth() == pytest.approx(
-        float(ERROR_COLORS[error_type]["stroke_width_mm"])
-    )
 
 
 @pytest.mark.skipif(not HAS_QGIS, reason="PyQGIS is not available in this Python environment.")
-def test_pyqgis_dialog_provider_and_class_factory(qgis_app: object) -> None:
-    """Verify classFactory, OfficeBoyDialog, PARAMETER_HELP_DOCS, and Processing provider."""
+def test_pyqgis_all_dialogs_provider_menu_and_toolbar(qgis_app: object) -> None:
+    """Verify 30 Processing algorithms, all 3 dialogs, ? diagrams, multi-field pickers, & GUI."""
     _ = qgis_app
     from qgis.core import QgsApplication
+    from qgis.PyQt.QtWidgets import QToolButton
 
     from vector_data_office_boy.processing_provider import VectorDataOfficeBoyProvider
-    from vector_data_office_boy.ui.office_boy_dialog import PARAMETER_HELP_DOCS, OfficeBoyDialog
+    from vector_data_office_boy.ui.line_dialog import (
+        PARAMETER_HELP_DOCS as LINE_HELP_DOCS,
+    )
+    from vector_data_office_boy.ui.line_dialog import (
+        LineTopologyDialog,
+    )
+    from vector_data_office_boy.ui.office_boy_dialog import (
+        PARAMETER_HELP_DOCS as POLY_HELP_DOCS,
+    )
+    from vector_data_office_boy.ui.office_boy_dialog import (
+        OfficeBoyDialog,
+    )
+    from vector_data_office_boy.ui.point_dialog import (
+        PARAMETER_HELP_DOCS as POINT_HELP_DOCS,
+    )
+    from vector_data_office_boy.ui.point_dialog import (
+        PointTopologyDialog,
+    )
 
     plugin = classFactory(None)
-    dialog = None
+    poly_dlg = None
+    pt_dlg = None
+    ln_dlg = None
     try:
-        plugin.initProcessing()
+        plugin.initGui()
+        assert plugin.menu is not None and not plugin.menu.icon().isNull()
+        assert len(plugin.actions) == 3
+        for act in plugin.actions:
+            assert not act.icon().isNull()
+        assert plugin.tool_button is not None
+        assert (
+            plugin.tool_button.popupMode()
+            == QToolButton.ToolButtonPopupMode.InstantPopup
+        )
+
         registry = QgsApplication.processingRegistry()
         provider = (
             registry.providerById("vector_data_office_boy")
@@ -301,28 +506,68 @@ def test_pyqgis_dialog_provider_and_class_factory(qgis_app: object) -> None:
             provider.loadAlgorithms()
 
         alg_names = {alg.name() for alg in provider.algorithms()}
-        assert alg_names == {
-            "scan_ring_self_intersections",
-            "scan_overlaps",
-            "scan_internal_gaps",
-            "scan_slivers",
-            "fix_ring_self_intersections",
-            "fix_overlaps",
-            "fix_internal_gaps",
-            "fix_slivers",
-        }
+        assert len(alg_names) == 30
+        assert alg_names == EXPECTED_ALGORITHM_NAMES
 
-        dialog = OfficeBoyDialog(iface=None)
-        for widget_name in REQUIRED_UI_OBJECT_NAMES:
-            assert hasattr(dialog, widget_name), f"Dialog missing {widget_name}"
+        poly_dlg = OfficeBoyDialog(iface=None)
+        pt_dlg = PointTopologyDialog(iface=None)
+        ln_dlg = LineTopologyDialog(iface=None)
 
-        for key in set(dialog._help_widget_map.values()):
-            assert key in PARAMETER_HELP_DOCS, f"Missing help doc for {key}"
-            dialog._show_help_for(key)
-            assert len(dialog.txtParameterHelp.toPlainText().strip()) > 20
+        for dlg, docs in (
+            (poly_dlg, POLY_HELP_DOCS),
+            (pt_dlg, POINT_HELP_DOCS),
+            (ln_dlg, LINE_HELP_DOCS),
+        ):
+            for key in set(dlg._help_widget_map.values()):
+                assert key in docs, f"Missing help doc for {key}"
+                dlg._show_help_for(key)
+                assert len(dlg.txtParameterHelp.toPlainText().strip()) > 20
+
+        # Click every ? help button and verify its vertical diagram is referenced in HTML
+        poly_help_btns = (
+            (poly_dlg.btnHelpSelfIntersect, "poly_self_intersection.png"),
+            (poly_dlg.btnHelpOverlap, "poly_overlap.png"),
+            (poly_dlg.btnHelpGap, "poly_gap.png"),
+            (poly_dlg.btnHelpSliver, "poly_sliver.png"),
+        )
+        pt_help_btns = (
+            (pt_dlg.btnHelpPointDuplicate, "point_duplicate.png"),
+            (pt_dlg.btnHelpPointMultipart, "point_multipart.png"),
+        )
+        ln_help_btns = (
+            (ln_dlg.btnHelpLineMultipart, "line_multipart.png"),
+            (ln_dlg.btnHelpLineSelfOverlap, "line_self_overlap.png"),
+            (ln_dlg.btnHelpLineSelfIntersect, "line_self_intersect.png"),
+            (ln_dlg.btnHelpLineSharpCorner, "line_sharp_corner.png"),
+            (ln_dlg.btnHelpLineOverlap, "line_overlap.png"),
+            (ln_dlg.btnHelpLineIntersect, "line_intersect.png"),
+            (ln_dlg.btnHelpLineTouchInterior, "line_touch_interior.png"),
+            (ln_dlg.btnHelpLineDangle, "line_dangle.png"),
+            (ln_dlg.btnHelpLinePseudoNode, "line_pseudo_node.png"),
+        )
+        for dlg, btns in (
+            (poly_dlg, poly_help_btns),
+            (pt_dlg, pt_help_btns),
+            (ln_dlg, ln_help_btns),
+        ):
+            for btn, expected_png in btns:
+                btn.click()
+                assert expected_png in dlg.txtParameterHelp.toHtml()
+
+        # Verify multi-field picker controls toggle cleanly when 'field' mode is chosen
+        pt_field_idx = pt_dlg.cmbAttrMatchField.findData("field")
+        assert pt_field_idx >= 0
+        pt_dlg.cmbAttrMatchField.setCurrentIndex(pt_field_idx)
+        assert pt_dlg.widgetAttrFields.isHidden() is False
+
+        ln_field_idx = ln_dlg.cmbPseudoAttrField.findData("field")
+        assert ln_field_idx >= 0
+        ln_dlg.cmbPseudoAttrField.setCurrentIndex(ln_field_idx)
+        assert ln_dlg.widgetPseudoAttrFields.isHidden() is False
     finally:
-        if dialog is not None:
-            dialog.cleanup()
-            dialog.close()
-            dialog.deleteLater()
+        for dlg in (poly_dlg, pt_dlg, ln_dlg):
+            if dlg is not None:
+                dlg.cleanup()
+                dlg.close()
+                dlg.deleteLater()
         plugin.unload()

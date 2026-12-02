@@ -1,4 +1,4 @@
-"""Baseline repository, automation script, and benchmark dataset smoke tests."""
+"""Baseline repository, automation script, packaging, and benchmark smoke tests."""
 
 from __future__ import annotations
 
@@ -11,6 +11,7 @@ from pathlib import Path
 
 import geopandas as gpd
 import pytest
+import tomllib
 
 from scripts.agy_auto_maintainer import (
     _normalize_qgis_tag_version,
@@ -25,7 +26,7 @@ from scripts.package_plugin import (
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 DATA_TEST_DIR = REPO_ROOT / "data_test"
-VECTOR_DATA_TEST_SHP = DATA_TEST_DIR / "vector_data_test.shp"
+VECTOR_DATA_TEST_SHP = DATA_TEST_DIR / "demo_data_polygon.shp"
 
 EMOJI_PATTERN = re.compile(
     "["
@@ -38,6 +39,26 @@ EMOJI_PATTERN = re.compile(
     "\u2700-\u27bf"
     "]+",
     flags=re.UNICODE,
+)
+
+EXPECTED_VERSION = "1.1.0"
+
+EXPECTED_DIAGRAM_FILES: tuple[str, ...] = (
+    "poly_self_intersection.png",
+    "poly_overlap.png",
+    "poly_gap.png",
+    "poly_sliver.png",
+    "point_duplicate.png",
+    "point_multipart.png",
+    "line_multipart.png",
+    "line_self_overlap.png",
+    "line_self_intersect.png",
+    "line_sharp_corner.png",
+    "line_overlap.png",
+    "line_intersect.png",
+    "line_touch_interior.png",
+    "line_dangle.png",
+    "line_pseudo_node.png",
 )
 
 
@@ -67,14 +88,27 @@ def test_required_governance_files_exist_and_have_no_emojis() -> None:
         assert not EMOJI_PATTERN.search(text), f"Emoji detected in {file_path.name}"
 
 
+def test_version_consistency_across_repo_manifests() -> None:
+    """Verify metadata.txt, __init__.py, and pyproject.toml all declare version 1.1.0."""
+    meta = validate_plugin_source(expected_tag=f"v{EXPECTED_VERSION}")
+    assert meta["version"] == EXPECTED_VERSION
+
+    import vector_data_office_boy
+
+    assert vector_data_office_boy.__version__ == EXPECTED_VERSION
+
+    pyproject_data = tomllib.loads((REPO_ROOT / "pyproject.toml").read_text(encoding="utf-8"))
+    assert pyproject_data["project"]["version"] == EXPECTED_VERSION
+
+
 def test_no_temporary_lock_files_in_data_test() -> None:
     """Ensure no ArcGIS lock files remain inside data_test."""
-    lock_files = list(DATA_TEST_DIR.glob("*.sr.lock")) + list(DATA_TEST_DIR.glob("*.lck"))
+    lock_files = list(DATA_TEST_DIR.rglob("*.sr.lock")) + list(DATA_TEST_DIR.rglob("*.lck"))
     assert lock_files == [], f"Unexpected shapefile lock files found: {lock_files}"
 
 
 def test_benchmark_shapefile_loads_cleanly_and_is_unmodified() -> None:
-    """Verify data_test/vector_data_test.shp loads expected schema without mutation."""
+    """Verify data_test/demo_data_polygon.shp loads expected schema without mutation."""
     required_sidecars = [".shp", ".shx", ".dbf", ".prj", ".cpg"]
     for ext in required_sidecars:
         sidecar = VECTOR_DATA_TEST_SHP.with_suffix(ext)
@@ -110,9 +144,9 @@ def test_scripts_compile_cleanly_and_have_no_emojis(script_rel_path: str) -> Non
 
 
 def test_package_plugin_builds_clean_zip_and_checksum(tmp_path: Path) -> None:
-    """Verify package_plugin builds a valid QGIS archive without forbidden files."""
-    meta = validate_plugin_source(expected_tag="v1.0.3")
-    assert meta["version"] == "1.0.3"
+    """Verify package_plugin packages icons, all 15 help diagrams, and valid checksum."""
+    meta = validate_plugin_source(expected_tag=f"v{EXPECTED_VERSION}")
+    assert meta["version"] == EXPECTED_VERSION
 
     archive_path, checksum_path = build_plugin_archive(output_dir=tmp_path)
     validate_plugin_archive(archive_path)
@@ -123,9 +157,14 @@ def test_package_plugin_builds_clean_zip_and_checksum(tmp_path: Path) -> None:
     assert digest_hex == _sha256(archive_path)
 
     with zipfile.ZipFile(archive_path, "r") as zf:
-        entries = zf.namelist()
+        entries = set(zf.namelist())
     assert all(entry.startswith("vector_data_office_boy/") for entry in entries)
     assert not any("__pycache__" in entry or entry.endswith(".pyc") for entry in entries)
+
+    for icon_name in ("icon.png", "icon_point.png", "icon_line.png", "icon_polygon.png"):
+        assert f"vector_data_office_boy/resources/{icon_name}" in entries
+    for diag_name in EXPECTED_DIAGRAM_FILES:
+        assert f"vector_data_office_boy/resources/help_diagrams/{diag_name}" in entries
 
 
 def test_install_to_local_qgis_copies_without_pycache(tmp_path: Path) -> None:
@@ -135,6 +174,11 @@ def test_install_to_local_qgis_copies_without_pycache(tmp_path: Path) -> None:
     assert installed.is_dir()
     assert (installed / "metadata.txt").is_file()
     assert (installed / "__init__.py").is_file()
+    assert (installed / "resources" / "icon_point.png").is_file()
+    assert (installed / "resources" / "icon_line.png").is_file()
+    assert (installed / "resources" / "icon_polygon.png").is_file()
+    for diag_name in EXPECTED_DIAGRAM_FILES:
+        assert (installed / "resources" / "help_diagrams" / diag_name).is_file()
     assert not list(installed.rglob("__pycache__"))
     assert not list(installed.rglob("*.pyc"))
 
