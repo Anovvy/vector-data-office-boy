@@ -97,8 +97,8 @@ PARAMETER_HELP_DOCS: dict[str, str] = {
     "chkRecalcAttrs": build_help_html(
         "Recalculate Line Length Attribute Fields",
         "Boolean Checkbox | Default: Checked (True)",
-        "Updates existing length columns (<code>Shape_Leng</code>, <code>Shape_Le_1</code>, "
-        "<code>PANJANG_M</code>, <code>LENGTH_M</code>) from repaired line geometries after Fix It.",
+        "Updates existing length columns (<code>Shape_Leng</code>, <code>LEN_M</code>, "
+        "<code>LENGTH_M</code>) from repaired line geometries after Fix It.",
         [],
     ),
     "chkSelectedOnly": build_help_html(
@@ -130,6 +130,28 @@ PARAMETER_HELP_DOCS: dict[str, str] = {
             ),
         ],
     ),
+    "grpLineMultipart": build_help_html(
+        "1.1 Must Be Single Part",
+        "Line Topology Tool",
+        "A multipart line stores disconnected line segments under a single feature row. Exploding "
+        "multipart records into separate single-part lines keeps network routing, linear "
+        "referencing, and per-segment attributes clean and unambiguous.",
+        [
+            (
+                "What This Tool Does:",
+                "<ul>"
+                "<li><b>Scan:</b> Flags every MultiLineString feature with multiple disconnected "
+                "parts in a temporary Orange error layer.</li>"
+                "<li><b>Fix It:</b> Optionally welds touching parts first, then explodes multipart "
+                "records into single-part LineString features with copied attributes.</li>"
+                "</ul>",
+            ),
+        ],
+        accent_color="#FF8C00",
+        badge_text="Orange #FF8C00",
+        diagram_file="line_multipart.png",
+        diagram_width=270,
+    ),
     "chkMergeConnectedFirst": build_help_html(
         "Merge Contiguous Segments Before Exploding",
         "Boolean Checkbox | Default: Unchecked (False)",
@@ -139,8 +161,6 @@ PARAMETER_HELP_DOCS: dict[str, str] = {
         [],
         accent_color="#FF8C00",
         badge_text="Orange #FF8C00",
-        diagram_file="line_multipart.png",
-        diagram_width=320,
     ),
     "btnScanLineMultipart": build_help_html(
         "Scan - 1.1 Must Be Single Part",
@@ -150,8 +170,6 @@ PARAMETER_HELP_DOCS: dict[str, str] = {
         [],
         accent_color="#FF8C00",
         badge_text="Orange #FF8C00",
-        diagram_file="line_multipart.png",
-        diagram_width=320,
     ),
     "btnFixLineMultipart": build_help_html(
         "Fix It - 1.1 Must Be Single Part",
@@ -161,8 +179,28 @@ PARAMETER_HELP_DOCS: dict[str, str] = {
         [],
         accent_color="#FF8C00",
         badge_text="Orange #FF8C00",
-        diagram_file="line_multipart.png",
-        diagram_width=320,
+    ),
+    "grpLineSelfOverlap": build_help_html(
+        "1.2 Must Not Self-Overlap",
+        "Line Topology Tool",
+        "A self-overlap occurs when a single line feature doubles back and retraces part of its "
+        "own geometry. Self-overlapping segments inflate measured line length and create ambiguous "
+        "loops during network topology construction.",
+        [
+            (
+                "What This Tool Does:",
+                "<ul>"
+                "<li><b>Scan:</b> Detects single-feature retraced segments above the minimum "
+                "overlap length in a temporary Deep Orange error layer.</li>"
+                "<li><b>Fix It:</b> Strips redundant doubled-back sub-segments while preserving "
+                "the valid primary path.</li>"
+                "</ul>",
+            ),
+        ],
+        accent_color="#FF5500",
+        badge_text="Deep Orange #FF5500",
+        diagram_file="line_self_overlap.png",
+        diagram_width=270,
     ),
     "spinSelfOverlapMinLen": build_help_html(
         "Minimum Self-Overlap Length (m)",
@@ -187,8 +225,6 @@ PARAMETER_HELP_DOCS: dict[str, str] = {
         ],
         accent_color="#FF5500",
         badge_text="Deep Orange #FF5500",
-        diagram_file="line_self_overlap.png",
-        diagram_width=320,
     ),
     "btnScanLineSelfOverlap": build_help_html(
         "Scan - 1.2 Must Not Self-Overlap",
@@ -198,8 +234,6 @@ PARAMETER_HELP_DOCS: dict[str, str] = {
         [],
         accent_color="#FF5500",
         badge_text="Deep Orange #FF5500",
-        diagram_file="line_self_overlap.png",
-        diagram_width=320,
     ),
     "btnFixLineSelfOverlap": build_help_html(
         "Fix It - 1.2 Must Not Self-Overlap",
@@ -208,8 +242,28 @@ PARAMETER_HELP_DOCS: dict[str, str] = {
         [],
         accent_color="#FF5500",
         badge_text="Deep Orange #FF5500",
-        diagram_file="line_self_overlap.png",
-        diagram_width=320,
+    ),
+    "grpLineSelfIntersect": build_help_html(
+        "1.3 Must Not Self-Intersect",
+        "Line Topology Tool",
+        "A line self-intersection occurs when a single line crosses over itself (such as a figure-8 "
+        "twist or accidental pigtail loop). Planar network rules require splitting crossings or "
+        "pruning unintended loops so routing edges remain topologically simple.",
+        [
+            (
+                "What This Tool Does:",
+                "<ul>"
+                "<li><b>Scan:</b> Locates interior self-crossing points within individual lines and "
+                "outputs a temporary Magenta point error layer.</li>"
+                "<li><b>Fix It:</b> Splits the line cleanly at self-intersections or removes short "
+                "closed loops below the configured length threshold.</li>"
+                "</ul>",
+            ),
+        ],
+        accent_color="#E6007A",
+        badge_text="Magenta #E6007A",
+        diagram_file="line_self_intersect.png",
+        diagram_width=270,
     ),
     "cmbSelfIntersectRule": build_help_html(
         "Self-Intersection Fix Rule",
@@ -229,8 +283,6 @@ PARAMETER_HELP_DOCS: dict[str, str] = {
         ],
         accent_color="#E6007A",
         badge_text="Magenta #E6007A",
-        diagram_file="line_self_intersect.png",
-        diagram_width=320,
     ),
     "spinMaxLoopLen": build_help_html(
         "Max Loop Length to Remove (m)",
@@ -256,8 +308,6 @@ PARAMETER_HELP_DOCS: dict[str, str] = {
         ],
         accent_color="#E6007A",
         badge_text="Magenta #E6007A",
-        diagram_file="line_self_intersect.png",
-        diagram_width=320,
     ),
     "btnScanLineSelfIntersect": build_help_html(
         "Scan - 1.3 Must Not Self-Intersect",
@@ -267,8 +317,6 @@ PARAMETER_HELP_DOCS: dict[str, str] = {
         [],
         accent_color="#E6007A",
         badge_text="Magenta #E6007A",
-        diagram_file="line_self_intersect.png",
-        diagram_width=320,
     ),
     "btnFixLineSelfIntersect": build_help_html(
         "Fix It - 1.3 Must Not Self-Intersect",
@@ -277,8 +325,28 @@ PARAMETER_HELP_DOCS: dict[str, str] = {
         [],
         accent_color="#E6007A",
         badge_text="Magenta #E6007A",
-        diagram_file="line_self_intersect.png",
-        diagram_width=320,
+    ),
+    "grpLineSharpCorner": build_help_html(
+        "1.4 Sharp Road Cornering",
+        "Line Topology Tool",
+        "Sharp line corners are abrupt acute vertex bends or digitizing kickbacks along roads, "
+        "paths, or contours. Smoothing tight bends or pruning sharp spike vertices improves "
+        "cartographic legibility and vehicle-path geometry quality.",
+        [
+            (
+                "What This Tool Does:",
+                "<ul>"
+                "<li><b>Scan:</b> Detects acute interior vertices sharper than the minimum corner "
+                "angle (optionally skipping intersections) in a temporary Blue point error layer.</li>"
+                "<li><b>Fix It:</b> Rounds sharp corners using a Bezier fillet curve or prunes "
+                "errant kickback vertices directly.</li>"
+                "</ul>",
+            ),
+        ],
+        accent_color="#0077FF",
+        badge_text="Blue #0077FF",
+        diagram_file="line_sharp_corner.png",
+        diagram_width=270,
     ),
     "spinMinCornerAngle": build_help_html(
         "Minimum Corner Angle (deg)",
@@ -303,8 +371,6 @@ PARAMETER_HELP_DOCS: dict[str, str] = {
         ],
         accent_color="#0077FF",
         badge_text="Blue #0077FF",
-        diagram_file="line_sharp_corner.png",
-        diagram_width=320,
     ),
     "spinMaxLegLen": build_help_html(
         "Max Adjacent Leg Length (m)",
@@ -329,8 +395,6 @@ PARAMETER_HELP_DOCS: dict[str, str] = {
         ],
         accent_color="#0077FF",
         badge_text="Blue #0077FF",
-        diagram_file="line_sharp_corner.png",
-        diagram_width=320,
     ),
     "chkIgnoreJunctions": build_help_html(
         "Ignore Sharp Angles at Network Junctions",
@@ -340,8 +404,6 @@ PARAMETER_HELP_DOCS: dict[str, str] = {
         [],
         accent_color="#0077FF",
         badge_text="Blue #0077FF",
-        diagram_file="line_sharp_corner.png",
-        diagram_width=320,
     ),
     "cmbSharpCornerRule": build_help_html(
         "Sharp Corner Fix Rule",
@@ -360,8 +422,6 @@ PARAMETER_HELP_DOCS: dict[str, str] = {
         ],
         accent_color="#0077FF",
         badge_text="Blue #0077FF",
-        diagram_file="line_sharp_corner.png",
-        diagram_width=320,
     ),
     "spinFilletDist": build_help_html(
         "Fillet Distance (m)",
@@ -386,8 +446,6 @@ PARAMETER_HELP_DOCS: dict[str, str] = {
         ],
         accent_color="#0077FF",
         badge_text="Blue #0077FF",
-        diagram_file="line_sharp_corner.png",
-        diagram_width=320,
     ),
     "spinSmoothSegments": build_help_html(
         "Bezier Smoothing Segments",
@@ -410,8 +468,6 @@ PARAMETER_HELP_DOCS: dict[str, str] = {
         ],
         accent_color="#0077FF",
         badge_text="Blue #0077FF",
-        diagram_file="line_sharp_corner.png",
-        diagram_width=320,
     ),
     "btnScanLineSharpCorner": build_help_html(
         "Scan - 1.4 Sharp Road Cornering",
@@ -421,8 +477,6 @@ PARAMETER_HELP_DOCS: dict[str, str] = {
         [],
         accent_color="#0077FF",
         badge_text="Blue #0077FF",
-        diagram_file="line_sharp_corner.png",
-        diagram_width=320,
     ),
     "btnFixLineSharpCorner": build_help_html(
         "Fix It - 1.4 Sharp Road Cornering",
@@ -431,8 +485,28 @@ PARAMETER_HELP_DOCS: dict[str, str] = {
         [],
         accent_color="#0077FF",
         badge_text="Blue #0077FF",
-        diagram_file="line_sharp_corner.png",
-        diagram_width=320,
+    ),
+    "grpLineOverlap": build_help_html(
+        "2.1 Must Not Overlap",
+        "Line Topology Tool",
+        "A line overlap occurs when two distinct line features share a collinear segment on the "
+        "same grade level. Overlapping lines double-count network distances and cause ambiguous "
+        "edge selection in routing graphs.",
+        [
+            (
+                "What This Tool Does:",
+                "<ul>"
+                "<li><b>Scan:</b> Detects shared overlapping line segments (with optional 3D or "
+                "grade-level exemption) in a temporary Red line error layer.</li>"
+                "<li><b>Fix It:</b> Subtracts duplicate overlapping segments from lower-priority "
+                "features according to the chosen resolution rule.</li>"
+                "</ul>",
+            ),
+        ],
+        accent_color="#FF2400",
+        badge_text="Red #FF2400",
+        diagram_file="line_overlap.png",
+        diagram_width=270,
     ),
     "spinLineOverlapMinLen": build_help_html(
         "Minimum Line Overlap Length (m)",
@@ -457,8 +531,6 @@ PARAMETER_HELP_DOCS: dict[str, str] = {
         ],
         accent_color="#FF2400",
         badge_text="Red #FF2400",
-        diagram_file="line_overlap.png",
-        diagram_width=320,
     ),
     "cmbOverlapElevField": build_help_html(
         "Elevation / Grade Mode (Line Overlap)",
@@ -479,8 +551,6 @@ PARAMETER_HELP_DOCS: dict[str, str] = {
         ],
         accent_color="#FF2400",
         badge_text="Red #FF2400",
-        diagram_file="line_overlap.png",
-        diagram_width=320,
     ),
     "spinOverlapZTol": build_help_html(
         "Elevation / Z Tolerance (m)",
@@ -505,8 +575,6 @@ PARAMETER_HELP_DOCS: dict[str, str] = {
         ],
         accent_color="#FF2400",
         badge_text="Red #FF2400",
-        diagram_file="line_overlap.png",
-        diagram_width=320,
     ),
     "cmbLineOverlapRule": build_help_html(
         "Line Overlap Resolution Rule",
@@ -516,8 +584,6 @@ PARAMETER_HELP_DOCS: dict[str, str] = {
         [],
         accent_color="#FF2400",
         badge_text="Red #FF2400",
-        diagram_file="line_overlap.png",
-        diagram_width=320,
     ),
     "btnScanLineOverlap": build_help_html(
         "Scan - 2.1 Must Not Overlap",
@@ -527,8 +593,6 @@ PARAMETER_HELP_DOCS: dict[str, str] = {
         [],
         accent_color="#FF2400",
         badge_text="Red #FF2400",
-        diagram_file="line_overlap.png",
-        diagram_width=320,
     ),
     "btnFixLineOverlap": build_help_html(
         "Fix It - 2.1 Must Not Overlap",
@@ -538,8 +602,28 @@ PARAMETER_HELP_DOCS: dict[str, str] = {
         [],
         accent_color="#FF2400",
         badge_text="Red #FF2400",
-        diagram_file="line_overlap.png",
-        diagram_width=320,
+    ),
+    "grpLineIntersect": build_help_html(
+        "2.2 Must Not Intersect",
+        "Line Topology Tool",
+        "An un-noded intersection occurs when two lines cross through each other without sharing "
+        "a topological vertex or endpoint split. Planar networks require splitting crossings (unless "
+        "grade-separated by bridges or tunnels) so traffic and flow can transfer cleanly.",
+        [
+            (
+                "What This Tool Does:",
+                "<ul>"
+                "<li><b>Scan:</b> Locates un-noded crossings between distinct features (respecting "
+                "optional Z/grade separation) in a temporary Crimson point error layer.</li>"
+                "<li><b>Fix It:</b> Splits both crossing lines into clean graph segments or trims "
+                "short overshoot tails before splitting.</li>"
+                "</ul>",
+            ),
+        ],
+        accent_color="#D90429",
+        badge_text="Crimson #D90429",
+        diagram_file="line_intersect.png",
+        diagram_width=270,
     ),
     "cmbIntersectElevField": build_help_html(
         "Elevation / Grade Mode (Line Intersect)",
@@ -549,8 +633,6 @@ PARAMETER_HELP_DOCS: dict[str, str] = {
         [],
         accent_color="#D90429",
         badge_text="Crimson #D90429",
-        diagram_file="line_intersect.png",
-        diagram_width=320,
     ),
     "spinIntersectZTol": build_help_html(
         "Elevation / Z Tolerance (m)",
@@ -574,8 +656,6 @@ PARAMETER_HELP_DOCS: dict[str, str] = {
         ],
         accent_color="#D90429",
         badge_text="Crimson #D90429",
-        diagram_file="line_intersect.png",
-        diagram_width=320,
     ),
     "cmbLineIntersectRule": build_help_html(
         "Intersection Resolution Rule",
@@ -594,8 +674,6 @@ PARAMETER_HELP_DOCS: dict[str, str] = {
         ],
         accent_color="#D90429",
         badge_text="Crimson #D90429",
-        diagram_file="line_intersect.png",
-        diagram_width=320,
     ),
     "spinMaxTrimLen": build_help_html(
         "Max Tail Length to Trim (m)",
@@ -619,8 +697,6 @@ PARAMETER_HELP_DOCS: dict[str, str] = {
         ],
         accent_color="#D90429",
         badge_text="Crimson #D90429",
-        diagram_file="line_intersect.png",
-        diagram_width=320,
     ),
     "btnScanLineIntersect": build_help_html(
         "Scan - 2.2 Must Not Intersect",
@@ -630,8 +706,6 @@ PARAMETER_HELP_DOCS: dict[str, str] = {
         [],
         accent_color="#D90429",
         badge_text="Crimson #D90429",
-        diagram_file="line_intersect.png",
-        diagram_width=320,
     ),
     "btnFixLineIntersect": build_help_html(
         "Fix It - 2.2 Must Not Intersect",
@@ -640,8 +714,28 @@ PARAMETER_HELP_DOCS: dict[str, str] = {
         [],
         accent_color="#D90429",
         badge_text="Crimson #D90429",
-        diagram_file="line_intersect.png",
-        diagram_width=320,
+    ),
+    "grpLineTouchInterior": build_help_html(
+        "2.3 Must Not Touch Interior",
+        "Line Topology Tool",
+        "A T-junction interior touch occurs when one line's endpoint terminates against the "
+        "middle of another continuous line without splitting that target line. Without a shared "
+        "node, network analysis treats the touching side branch as disconnected.",
+        [
+            (
+                "What This Tool Does:",
+                "<ul>"
+                "<li><b>Scan:</b> Flags endpoints touching the interior of another line within "
+                "snap tolerance in a temporary Cyan point error layer.</li>"
+                "<li><b>Fix It:</b> Splits each target line at the touching junction point so all "
+                "meeting segments connect at a proper topological node.</li>"
+                "</ul>",
+            ),
+        ],
+        accent_color="#00B4D8",
+        badge_text="Cyan #00B4D8",
+        diagram_file="line_touch_interior.png",
+        diagram_width=270,
     ),
     "spinTouchInteriorTol": build_help_html(
         "Endpoint Snap Tolerance (m)",
@@ -666,8 +760,6 @@ PARAMETER_HELP_DOCS: dict[str, str] = {
         ],
         accent_color="#00B4D8",
         badge_text="Cyan #00B4D8",
-        diagram_file="line_touch_interior.png",
-        diagram_width=320,
     ),
     "btnScanLineTouchInterior": build_help_html(
         "Scan - 2.3 Must Not Touch Interior",
@@ -677,8 +769,6 @@ PARAMETER_HELP_DOCS: dict[str, str] = {
         [],
         accent_color="#00B4D8",
         badge_text="Cyan #00B4D8",
-        diagram_file="line_touch_interior.png",
-        diagram_width=320,
     ),
     "btnFixLineTouchInterior": build_help_html(
         "Fix It - 2.3 Must Not Touch Interior",
@@ -688,8 +778,28 @@ PARAMETER_HELP_DOCS: dict[str, str] = {
         [],
         accent_color="#00B4D8",
         badge_text="Cyan #00B4D8",
-        diagram_file="line_touch_interior.png",
-        diagram_width=320,
+    ),
+    "grpLineDangle": build_help_html(
+        "3.1 Must Not Have Dangles",
+        "Line Topology Tool",
+        "Dangles are disconnected line endpoints representing either undershoots (lines stopping "
+        "short of a target line) or overshoots (short stray tails extending past an intersection). "
+        "Resolving dangles closes network gaps and prepares clean connected line graphs.",
+        [
+            (
+                "What This Tool Does:",
+                "<ul>"
+                "<li><b>Scan:</b> Detects undershoots, overshoots, and optional dead ends (respecting "
+                "exempt AOI boundaries) in a temporary Purple point error layer.</li>"
+                "<li><b>Fix It:</b> Snaps undershoots onto nearby target lines, optionally splits "
+                "targets at snap junctions, and trims short overshoot tails.</li>"
+                "</ul>",
+            ),
+        ],
+        accent_color="#9B30FF",
+        badge_text="Purple #9B30FF",
+        diagram_file="line_dangle.png",
+        diagram_width=270,
     ),
     "cmbDangleMode": build_help_html(
         "Dangle Detection Mode",
@@ -709,8 +819,6 @@ PARAMETER_HELP_DOCS: dict[str, str] = {
         ],
         accent_color="#9B30FF",
         badge_text="Purple #9B30FF",
-        diagram_file="line_dangle.png",
-        diagram_width=320,
     ),
     "spinMaxDangleDist": build_help_html(
         "Max Undershoot Snap Distance (m)",
@@ -734,8 +842,6 @@ PARAMETER_HELP_DOCS: dict[str, str] = {
         ],
         accent_color="#9B30FF",
         badge_text="Purple #9B30FF",
-        diagram_file="line_dangle.png",
-        diagram_width=320,
     ),
     "spinMaxOvershootLen": build_help_html(
         "Max Overshoot Length (m)",
@@ -759,8 +865,6 @@ PARAMETER_HELP_DOCS: dict[str, str] = {
         ],
         accent_color="#9B30FF",
         badge_text="Purple #9B30FF",
-        diagram_file="line_dangle.png",
-        diagram_width=320,
     ),
     "cmbAoiLayer": build_help_html(
         "AOI Boundary (Exempt Perimeter)",
@@ -780,8 +884,6 @@ PARAMETER_HELP_DOCS: dict[str, str] = {
         ],
         accent_color="#9B30FF",
         badge_text="Purple #9B30FF",
-        diagram_file="line_dangle.png",
-        diagram_width=320,
     ),
     "spinAoiEdgeTol": build_help_html(
         "AOI Edge Tolerance (m)",
@@ -806,8 +908,6 @@ PARAMETER_HELP_DOCS: dict[str, str] = {
         ],
         accent_color="#9B30FF",
         badge_text="Purple #9B30FF",
-        diagram_file="line_dangle.png",
-        diagram_width=320,
     ),
     "cmbUndershootRule": build_help_html(
         "Undershoot Repair Rule",
@@ -826,8 +926,6 @@ PARAMETER_HELP_DOCS: dict[str, str] = {
         ],
         accent_color="#9B30FF",
         badge_text="Purple #9B30FF",
-        diagram_file="line_dangle.png",
-        diagram_width=320,
     ),
     "chkSplitTargetAtSnap": build_help_html(
         "Split Target Line at Snap Junction",
@@ -837,8 +935,6 @@ PARAMETER_HELP_DOCS: dict[str, str] = {
         [],
         accent_color="#9B30FF",
         badge_text="Purple #9B30FF",
-        diagram_file="line_dangle.png",
-        diagram_width=320,
     ),
     "chkTrimOvershoots": build_help_html(
         "Trim Detected Overshoots During Fix It",
@@ -847,8 +943,6 @@ PARAMETER_HELP_DOCS: dict[str, str] = {
         [],
         accent_color="#9B30FF",
         badge_text="Purple #9B30FF",
-        diagram_file="line_dangle.png",
-        diagram_width=320,
     ),
     "btnScanLineDangle": build_help_html(
         "Scan - 3.1 Must Not Have Dangles",
@@ -858,8 +952,6 @@ PARAMETER_HELP_DOCS: dict[str, str] = {
         [],
         accent_color="#9B30FF",
         badge_text="Purple #9B30FF",
-        diagram_file="line_dangle.png",
-        diagram_width=320,
     ),
     "btnFixLineDangle": build_help_html(
         "Fix It - 3.1 Must Not Have Dangles",
@@ -869,8 +961,28 @@ PARAMETER_HELP_DOCS: dict[str, str] = {
         [],
         accent_color="#9B30FF",
         badge_text="Purple #9B30FF",
-        diagram_file="line_dangle.png",
-        diagram_width=320,
+    ),
+    "grpLinePseudoNode": build_help_html(
+        "4.1 Must Not Have Pseudo Nodes",
+        "Line Topology Tool",
+        "A pseudo-node is an unnecessary split vertex where exactly two compatible line segments "
+        "meet end-to-end without any branching junction. Dissolving pseudo-nodes simplifies feature "
+        "counts and improves labeling continuity along continuous corridors.",
+        [
+            (
+                "What This Tool Does:",
+                "<ul>"
+                "<li><b>Scan:</b> Identifies unnecessary degree-2 pseudo-nodes between attribute-compatible "
+                "segments in a temporary Yellow point error layer.</li>"
+                "<li><b>Fix It:</b> Merges degree-2 line chains into continuous features while "
+                "preserving true junctions (degree &gt;= 3) and attribute boundaries.</li>"
+                "</ul>",
+            ),
+        ],
+        accent_color="#FFD700",
+        badge_text="Yellow #FFD700",
+        diagram_file="line_pseudo_node.png",
+        diagram_width=270,
     ),
     "cmbPseudoAttrField": build_help_html(
         "Attribute Matching Mode (Pseudo-Nodes)",
@@ -891,8 +1003,6 @@ PARAMETER_HELP_DOCS: dict[str, str] = {
         ],
         accent_color="#FFD700",
         badge_text="Yellow #FFD700",
-        diagram_file="line_pseudo_node.png",
-        diagram_width=320,
     ),
     "spinPseudoSnapTol": build_help_html(
         "Endpoint Snap Tolerance (m)",
@@ -917,8 +1027,6 @@ PARAMETER_HELP_DOCS: dict[str, str] = {
         ],
         accent_color="#FFD700",
         badge_text="Yellow #FFD700",
-        diagram_file="line_pseudo_node.png",
-        diagram_width=320,
     ),
     "btnScanLinePseudoNode": build_help_html(
         "Scan - 4.1 Must Not Have Pseudo Nodes",
@@ -928,8 +1036,6 @@ PARAMETER_HELP_DOCS: dict[str, str] = {
         [],
         accent_color="#FFD700",
         badge_text="Yellow #FFD700",
-        diagram_file="line_pseudo_node.png",
-        diagram_width=320,
     ),
     "btnFixLinePseudoNode": build_help_html(
         "Fix It - 4.1 Must Not Have Pseudo Nodes",
@@ -939,8 +1045,6 @@ PARAMETER_HELP_DOCS: dict[str, str] = {
         [],
         accent_color="#FFD700",
         badge_text="Yellow #FFD700",
-        diagram_file="line_pseudo_node.png",
-        diagram_width=320,
     ),
 }
 
@@ -982,13 +1086,19 @@ class LineTopologyDialog(QtWidgets.QDialog, FORM_CLASS):
             ("chkMergeConnectedFirst", self.chkMergeConnectedFirst),
             ("btnScanLineMultipart", self.btnScanLineMultipart),
             ("btnFixLineMultipart", self.btnFixLineMultipart),
+            ("grpLineMultipart", self.grpLineMultipart),
+            ("grpLineMultipart", self.btnHelpLineMultipart),
             ("spinSelfOverlapMinLen", self.spinSelfOverlapMinLen),
             ("btnScanLineSelfOverlap", self.btnScanLineSelfOverlap),
             ("btnFixLineSelfOverlap", self.btnFixLineSelfOverlap),
+            ("grpLineSelfOverlap", self.grpLineSelfOverlap),
+            ("grpLineSelfOverlap", self.btnHelpLineSelfOverlap),
             ("cmbSelfIntersectRule", self.cmbSelfIntersectRule),
             ("spinMaxLoopLen", self.spinMaxLoopLen),
             ("btnScanLineSelfIntersect", self.btnScanLineSelfIntersect),
             ("btnFixLineSelfIntersect", self.btnFixLineSelfIntersect),
+            ("grpLineSelfIntersect", self.grpLineSelfIntersect),
+            ("grpLineSelfIntersect", self.btnHelpLineSelfIntersect),
             ("spinMinCornerAngle", self.spinMinCornerAngle),
             ("spinMaxLegLen", self.spinMaxLegLen),
             ("chkIgnoreJunctions", self.chkIgnoreJunctions),
@@ -997,21 +1107,29 @@ class LineTopologyDialog(QtWidgets.QDialog, FORM_CLASS):
             ("spinSmoothSegments", self.spinSmoothSegments),
             ("btnScanLineSharpCorner", self.btnScanLineSharpCorner),
             ("btnFixLineSharpCorner", self.btnFixLineSharpCorner),
+            ("grpLineSharpCorner", self.grpLineSharpCorner),
+            ("grpLineSharpCorner", self.btnHelpLineSharpCorner),
             ("spinLineOverlapMinLen", self.spinLineOverlapMinLen),
             ("cmbOverlapElevField", self.cmbOverlapElevField),
             ("spinOverlapZTol", self.spinOverlapZTol),
             ("cmbLineOverlapRule", self.cmbLineOverlapRule),
             ("btnScanLineOverlap", self.btnScanLineOverlap),
             ("btnFixLineOverlap", self.btnFixLineOverlap),
+            ("grpLineOverlap", self.grpLineOverlap),
+            ("grpLineOverlap", self.btnHelpLineOverlap),
             ("cmbIntersectElevField", self.cmbIntersectElevField),
             ("spinIntersectZTol", self.spinIntersectZTol),
             ("cmbLineIntersectRule", self.cmbLineIntersectRule),
             ("spinMaxTrimLen", self.spinMaxTrimLen),
             ("btnScanLineIntersect", self.btnScanLineIntersect),
             ("btnFixLineIntersect", self.btnFixLineIntersect),
+            ("grpLineIntersect", self.grpLineIntersect),
+            ("grpLineIntersect", self.btnHelpLineIntersect),
             ("spinTouchInteriorTol", self.spinTouchInteriorTol),
             ("btnScanLineTouchInterior", self.btnScanLineTouchInterior),
             ("btnFixLineTouchInterior", self.btnFixLineTouchInterior),
+            ("grpLineTouchInterior", self.grpLineTouchInterior),
+            ("grpLineTouchInterior", self.btnHelpLineTouchInterior),
             ("cmbDangleMode", self.cmbDangleMode),
             ("spinMaxDangleDist", self.spinMaxDangleDist),
             ("spinMaxOvershootLen", self.spinMaxOvershootLen),
@@ -1022,10 +1140,14 @@ class LineTopologyDialog(QtWidgets.QDialog, FORM_CLASS):
             ("chkTrimOvershoots", self.chkTrimOvershoots),
             ("btnScanLineDangle", self.btnScanLineDangle),
             ("btnFixLineDangle", self.btnFixLineDangle),
+            ("grpLineDangle", self.grpLineDangle),
+            ("grpLineDangle", self.btnHelpLineDangle),
             ("cmbPseudoAttrField", self.cmbPseudoAttrField),
             ("spinPseudoSnapTol", self.spinPseudoSnapTol),
             ("btnScanLinePseudoNode", self.btnScanLinePseudoNode),
             ("btnFixLinePseudoNode", self.btnFixLinePseudoNode),
+            ("grpLinePseudoNode", self.grpLinePseudoNode),
+            ("grpLinePseudoNode", self.btnHelpLinePseudoNode),
         ]
         install_help_event_filters(
             self,
@@ -1042,6 +1164,34 @@ class LineTopologyDialog(QtWidgets.QDialog, FORM_CLASS):
         self.cmbInputLayer.currentIndexChanged.connect(self._refresh_field_combos)
         self.cmbOverlapElevField.currentIndexChanged.connect(self._update_elevation_tolerances)
         self.cmbIntersectElevField.currentIndexChanged.connect(self._update_elevation_tolerances)
+
+        self.btnHelpLineMultipart.clicked.connect(
+            lambda _checked=False: self._show_help_for("grpLineMultipart")
+        )
+        self.btnHelpLineSelfOverlap.clicked.connect(
+            lambda _checked=False: self._show_help_for("grpLineSelfOverlap")
+        )
+        self.btnHelpLineSelfIntersect.clicked.connect(
+            lambda _checked=False: self._show_help_for("grpLineSelfIntersect")
+        )
+        self.btnHelpLineSharpCorner.clicked.connect(
+            lambda _checked=False: self._show_help_for("grpLineSharpCorner")
+        )
+        self.btnHelpLineOverlap.clicked.connect(
+            lambda _checked=False: self._show_help_for("grpLineOverlap")
+        )
+        self.btnHelpLineIntersect.clicked.connect(
+            lambda _checked=False: self._show_help_for("grpLineIntersect")
+        )
+        self.btnHelpLineTouchInterior.clicked.connect(
+            lambda _checked=False: self._show_help_for("grpLineTouchInterior")
+        )
+        self.btnHelpLineDangle.clicked.connect(
+            lambda _checked=False: self._show_help_for("grpLineDangle")
+        )
+        self.btnHelpLinePseudoNode.clicked.connect(
+            lambda _checked=False: self._show_help_for("grpLinePseudoNode")
+        )
 
         self.btnScanLineMultipart.clicked.connect(self._on_scan_multipart)
         self.btnFixLineMultipart.clicked.connect(self._on_fix_multipart)

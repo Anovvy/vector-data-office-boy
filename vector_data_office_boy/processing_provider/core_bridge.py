@@ -9,9 +9,9 @@ from enum import Enum
 from typing import Any, Literal, get_args, get_origin, get_type_hints
 
 OVERLAP_RULE_LABELS: tuple[str, ...] = (
-    "Cut Hole in Host Polygon (Keep All Features)",
+    "Cut Hole in Host Polygon",
     "Subtract Overlap from Larger Polygon",
-    "Keep Lower FID (Subtract from Higher FID)",
+    "Keep Lower FID",
 )
 
 GAP_RULE_LABELS: tuple[str, ...] = (
@@ -23,7 +23,7 @@ GAP_RULE_LABELS: tuple[str, ...] = (
 SLIVER_RULE_LABELS: tuple[str, ...] = (
     "Longest Shared Boundary",
     "Largest Neighbor Area",
-    "Same Attribute Class (TEMA/JENIS)",
+    "Same Attribute Class",
 )
 
 ATTR_MATCH_MODE_LABELS: tuple[str, ...] = (

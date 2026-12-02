@@ -204,7 +204,7 @@
             <item>
              <widget class="QGroupBox" name="grpSelfIntersection">
               <property name="title">
-               <string>1. Ring Self-Intersection (Orange)</string>
+               <string>1. Ring Self-Intersection</string>
               </property>
               <layout class="QVBoxLayout" name="vboxSelfIntersect">
                <property name="spacing">
@@ -287,6 +287,34 @@
                    </property>
                   </widget>
                  </item>
+                 <item>
+                  <widget class="QPushButton" name="btnHelpSelfIntersect">
+                   <property name="minimumSize">
+                    <size>
+                     <width>28</width>
+                     <height>0</height>
+                    </size>
+                   </property>
+                   <property name="maximumSize">
+                    <size>
+                     <width>32</width>
+                     <height>16777215</height>
+                    </size>
+                   </property>
+                   <property name="toolTip">
+                    <string>Show topology tool overview and diagram</string>
+                   </property>
+                   <property name="text">
+                    <string>?</string>
+                   </property>
+                   <property name="autoDefault">
+                    <bool>false</bool>
+                   </property>
+                   <property name="default">
+                    <bool>false</bool>
+                   </property>
+                  </widget>
+                 </item>
                 </layout>
                </item>
               </layout>
@@ -295,7 +323,7 @@
             <item>
              <widget class="QGroupBox" name="grpOverlap">
               <property name="title">
-               <string>2. Overlap Polygon (Red)</string>
+               <string>2. Overlap Polygon</string>
               </property>
               <layout class="QVBoxLayout" name="vboxOverlap">
                <property name="spacing">
@@ -317,7 +345,7 @@
                   <widget class="QComboBox" name="cmbOverlapRule">
                    <item>
                     <property name="text">
-                     <string>Cut Hole in Host Polygon (Keep All Features)</string>
+                     <string>Cut Hole in Host Polygon</string>
                     </property>
                    </item>
                    <item>
@@ -327,7 +355,7 @@
                    </item>
                    <item>
                     <property name="text">
-                     <string>Keep Lower FID (Subtract from Higher FID)</string>
+                     <string>Keep Lower FID</string>
                     </property>
                    </item>
                   </widget>
@@ -404,6 +432,34 @@
                    </property>
                   </widget>
                  </item>
+                 <item>
+                  <widget class="QPushButton" name="btnHelpOverlap">
+                   <property name="minimumSize">
+                    <size>
+                     <width>28</width>
+                     <height>0</height>
+                    </size>
+                   </property>
+                   <property name="maximumSize">
+                    <size>
+                     <width>32</width>
+                     <height>16777215</height>
+                    </size>
+                   </property>
+                   <property name="toolTip">
+                    <string>Show topology tool overview and diagram</string>
+                   </property>
+                   <property name="text">
+                    <string>?</string>
+                   </property>
+                   <property name="autoDefault">
+                    <bool>false</bool>
+                   </property>
+                   <property name="default">
+                    <bool>false</bool>
+                   </property>
+                  </widget>
+                 </item>
                 </layout>
                </item>
               </layout>
@@ -412,7 +468,7 @@
             <item>
              <widget class="QGroupBox" name="grpInternalGap">
               <property name="title">
-               <string>3. Internal Gap (Purple - Outer Boundary Preserved)</string>
+               <string>3. Internal Gap</string>
               </property>
               <layout class="QVBoxLayout" name="vboxInternalGap">
                <property name="spacing">
@@ -482,6 +538,34 @@
                    </property>
                   </widget>
                  </item>
+                 <item>
+                  <widget class="QPushButton" name="btnHelpGap">
+                   <property name="minimumSize">
+                    <size>
+                     <width>28</width>
+                     <height>0</height>
+                    </size>
+                   </property>
+                   <property name="maximumSize">
+                    <size>
+                     <width>32</width>
+                     <height>16777215</height>
+                    </size>
+                   </property>
+                   <property name="toolTip">
+                    <string>Show topology tool overview and diagram</string>
+                   </property>
+                   <property name="text">
+                    <string>?</string>
+                   </property>
+                   <property name="autoDefault">
+                    <bool>false</bool>
+                   </property>
+                   <property name="default">
+                    <bool>false</bool>
+                   </property>
+                  </widget>
+                 </item>
                 </layout>
                </item>
               </layout>
@@ -490,7 +574,7 @@
             <item>
              <widget class="QGroupBox" name="grpSliver">
               <property name="title">
-               <string>4. Sliver Polygon (Yellow)</string>
+               <string>4. Sliver Polygon</string>
               </property>
               <layout class="QVBoxLayout" name="vboxSliver">
                <property name="spacing">
@@ -635,7 +719,7 @@
                    </item>
                    <item>
                     <property name="text">
-                     <string>Same Attribute Class (TEMA/JENIS)</string>
+                     <string>Same Attribute Class</string>
                     </property>
                    </item>
                   </widget>
@@ -664,6 +748,34 @@
                   <widget class="QPushButton" name="btnFixSliver">
                    <property name="text">
                     <string>Fix It</string>
+                   </property>
+                   <property name="autoDefault">
+                    <bool>false</bool>
+                   </property>
+                   <property name="default">
+                    <bool>false</bool>
+                   </property>
+                  </widget>
+                 </item>
+                 <item>
+                  <widget class="QPushButton" name="btnHelpSliver">
+                   <property name="minimumSize">
+                    <size>
+                     <width>28</width>
+                     <height>0</height>
+                    </size>
+                   </property>
+                   <property name="maximumSize">
+                    <size>
+                     <width>32</width>
+                     <height>16777215</height>
+                    </size>
+                   </property>
+                   <property name="toolTip">
+                    <string>Show topology tool overview and diagram</string>
+                   </property>
+                   <property name="text">
+                    <string>?</string>
                    </property>
                    <property name="autoDefault">
                     <bool>false</bool>
@@ -702,7 +814,7 @@
            </size>
           </property>
           <property name="title">
-           <string>Parameter Help</string>
+           <string>Help</string>
           </property>
           <layout class="QVBoxLayout" name="vboxHelp">
            <property name="leftMargin">

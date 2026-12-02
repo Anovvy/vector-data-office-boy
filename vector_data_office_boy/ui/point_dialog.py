@@ -104,6 +104,28 @@ PARAMETER_HELP_DOCS: dict[str, str] = {
             ),
         ],
     ),
+    "grpPointDuplicate": build_help_html(
+        "1. Duplicate Points (Must Be Disjoint)",
+        "Point Topology Tool",
+        "Duplicate points occur when two or more point features occupy identical or nearly "
+        "identical coordinates within a distance tolerance. Unresolved duplicates inflate feature "
+        "counts, skew density heatmaps, and break network asset tracking.",
+        [
+            (
+                "What This Tool Does:",
+                "<ul>"
+                "<li><b>Scan:</b> Identifies coincident or clustered point duplicates (optionally "
+                "matching attributes) into a temporary Red error layer.</li>"
+                "<li><b>Fix It:</b> Removes redundant duplicates or nudges stacked points radially "
+                "according to the selected Resolution Rule.</li>"
+                "</ul>",
+            ),
+        ],
+        accent_color="#FF2400",
+        badge_text="Red #FF2400",
+        diagram_file="point_duplicate.png",
+        diagram_width=270,
+    ),
     "spinDuplicateTol": build_help_html(
         "Cluster Distance Tolerance (m)",
         "DoubleSpinBox (0.0000 to 1000.0000 m, 4 decimals) | Default: 0.0010 m",
@@ -125,8 +147,6 @@ PARAMETER_HELP_DOCS: dict[str, str] = {
         ],
         accent_color="#FF2400",
         badge_text="Red #FF2400",
-        diagram_file="point_duplicate.png",
-        diagram_width=320,
     ),
     "cmbAttrMatchField": build_help_html(
         "Attribute Matching Mode",
@@ -153,8 +173,6 @@ PARAMETER_HELP_DOCS: dict[str, str] = {
         ],
         accent_color="#FF2400",
         badge_text="Red #FF2400",
-        diagram_file="point_duplicate.png",
-        diagram_width=320,
     ),
     "cmbDuplicateFixRule": build_help_html(
         "Duplicate Point Resolution Rule",
@@ -179,8 +197,6 @@ PARAMETER_HELP_DOCS: dict[str, str] = {
         ],
         accent_color="#FF2400",
         badge_text="Red #FF2400",
-        diagram_file="point_duplicate.png",
-        diagram_width=320,
     ),
     "spinOffsetDist": build_help_html(
         "Radial Offset Distance (m)",
@@ -204,8 +220,6 @@ PARAMETER_HELP_DOCS: dict[str, str] = {
         ],
         accent_color="#FF2400",
         badge_text="Red #FF2400",
-        diagram_file="point_duplicate.png",
-        diagram_width=320,
     ),
     "btnScanPointDuplicate": build_help_html(
         "Scan - 1. Duplicate Points",
@@ -215,8 +229,6 @@ PARAMETER_HELP_DOCS: dict[str, str] = {
         [],
         accent_color="#FF2400",
         badge_text="Red #FF2400",
-        diagram_file="point_duplicate.png",
-        diagram_width=320,
     ),
     "btnFixPointDuplicate": build_help_html(
         "Fix It - 1. Duplicate Points",
@@ -226,8 +238,28 @@ PARAMETER_HELP_DOCS: dict[str, str] = {
         [],
         accent_color="#FF2400",
         badge_text="Red #FF2400",
-        diagram_file="point_duplicate.png",
-        diagram_width=320,
+    ),
+    "grpPointMultipart": build_help_html(
+        "2. Multipart Points (Must Be Single Part)",
+        "Point Topology Tool",
+        "Multipart point features group multiple separate point locations under a single database "
+        "row. Splitting multipart records into individual single-part points ensures one-to-one "
+        "spatial indexing, accurate coordinate attributes, and clean export compatibility.",
+        [
+            (
+                "What This Tool Does:",
+                "<ul>"
+                "<li><b>Scan:</b> Flags every MultiPoint feature with multiple parts in a temporary "
+                "Orange diagnostic error layer.</li>"
+                "<li><b>Fix It:</b> Explodes multipart records into single-part Point features while "
+                "copying all original attributes to each emitted point.</li>"
+                "</ul>",
+            ),
+        ],
+        accent_color="#FF8C00",
+        badge_text="Orange #FF8C00",
+        diagram_file="point_multipart.png",
+        diagram_width=270,
     ),
     "btnScanPointMultipart": build_help_html(
         "Scan - 2. Multipart Points",
@@ -237,8 +269,6 @@ PARAMETER_HELP_DOCS: dict[str, str] = {
         [],
         accent_color="#FF8C00",
         badge_text="Orange #FF8C00",
-        diagram_file="point_multipart.png",
-        diagram_width=320,
     ),
     "btnFixPointMultipart": build_help_html(
         "Fix It - 2. Multipart Points",
@@ -248,8 +278,6 @@ PARAMETER_HELP_DOCS: dict[str, str] = {
         [],
         accent_color="#FF8C00",
         badge_text="Orange #FF8C00",
-        diagram_file="point_multipart.png",
-        diagram_width=320,
     ),
 }
 
@@ -293,8 +321,12 @@ class PointTopologyDialog(QtWidgets.QDialog, FORM_CLASS):
             ("spinOffsetDist", self.spinOffsetDist),
             ("btnScanPointDuplicate", self.btnScanPointDuplicate),
             ("btnFixPointDuplicate", self.btnFixPointDuplicate),
+            ("grpPointDuplicate", self.grpPointDuplicate),
+            ("grpPointDuplicate", self.btnHelpPointDuplicate),
             ("btnScanPointMultipart", self.btnScanPointMultipart),
             ("btnFixPointMultipart", self.btnFixPointMultipart),
+            ("grpPointMultipart", self.grpPointMultipart),
+            ("grpPointMultipart", self.btnHelpPointMultipart),
         ]
         install_help_event_filters(
             self,
@@ -310,6 +342,13 @@ class PointTopologyDialog(QtWidgets.QDialog, FORM_CLASS):
         self.btnClose.clicked.connect(self.close)
         self.cmbInputLayer.currentIndexChanged.connect(self._refresh_attribute_fields)
         self.cmbDuplicateFixRule.currentIndexChanged.connect(self._update_offset_distance_enabled)
+
+        self.btnHelpPointDuplicate.clicked.connect(
+            lambda _checked=False: self._show_help_for("grpPointDuplicate")
+        )
+        self.btnHelpPointMultipart.clicked.connect(
+            lambda _checked=False: self._show_help_for("grpPointMultipart")
+        )
 
         self.btnScanPointDuplicate.clicked.connect(self._on_scan_duplicates)
         self.btnFixPointDuplicate.clicked.connect(self._on_fix_duplicates)

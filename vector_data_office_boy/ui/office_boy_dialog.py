@@ -111,8 +111,8 @@ PARAMETER_HELP_DOCS: dict[str, str] = {
                 "<ul>"
                 "<li><b>File-based Polygon Layers (Shapefile .shp, GeoPackage .gpkg, GeoJSON):</b> "
                 "Fully supported for both non-destructive scanning and atomic in-place overwriting. "
-                "<span class='example'>Example: Select a regional RTRW shapefile such as "
-                "<code>vector_data_test.shp</code> (EPSG:32748) to scan and repair all four topology "
+                "<span class='example'>Example: Select a regional land-use shapefile such as "
+                "<code>land_use_parcels.shp</code> to scan and repair all four topology "
                 "classes in sequence.</span></li>"
                 "<li><b>Geographic CRS Layers (e.g., EPSG:4326 degrees):</b> "
                 "Supported seamlessly. The core topology engine projects geometries to an appropriate "
@@ -146,8 +146,8 @@ PARAMETER_HELP_DOCS: dict[str, str] = {
         "Recalculate Area and Perimeter Attribute Fields",
         "Boolean Checkbox | Default: Checked (True)",
         "Controls whether standard geometry-derived attribute fields (such as "
-        "<code>Shape_Area</code>, <code>Shape_Leng</code>, <code>Shape_Le_1</code>, "
-        "<code>LUASWH</code>, <code>LUAS_HA</code>, or equivalent area/perimeter columns) are "
+        "<code>Shape_Area</code>, <code>Shape_Leng</code>, <code>AREA_M2</code>, "
+        "<code>AREA_HA</code>, or equivalent area/perimeter columns) are "
         "recomputed from repaired polygon geometries immediately after any <b>Fix It</b> run.",
         [
             (
@@ -155,8 +155,8 @@ PARAMETER_HELP_DOCS: dict[str, str] = {
                 "Automatically updates existing area (m2 or hectares) and perimeter attribute columns "
                 "after overlapping cuts, gap fills, or sliver merges so attribute tables remain "
                 "consistent with geometry. <span class='example'>Example: When an internal gap of "
-                "25 m2 is merged into a surrounding agricultural zone in an RTRW shapefile, "
-                "<code>Shape_Area</code> and <code>LUAS_HA</code> increase accordingly.</span>",
+                "25 m2 is merged into a surrounding agricultural parcel, "
+                "<code>Shape_Area</code> and <code>AREA_HA</code> increase accordingly.</span>",
             ),
             (
                 "When Unchecked:",
@@ -207,6 +207,28 @@ PARAMETER_HELP_DOCS: dict[str, str] = {
             ),
         ],
     ),
+    "grpSelfIntersection": _build_help_html(
+        "1. Ring Self-Intersection",
+        "Polygon Topology Tool",
+        "A ring self-intersection occurs when a polygon boundary crosses itself (such as a bow-tie "
+        "twist or figure-8 loop) or folds back into an ultra-sharp spike. Invalid rings break area "
+        "calculations, spatial joins, and overlay operations across GIS software.",
+        [
+            (
+                "What This Tool Does:",
+                "<ul>"
+                "<li><b>Scan:</b> Audits every polygon feature for invalid self-intersecting rings "
+                "and optional boundary spikes, creating a temporary Orange error layer.</li>"
+                "<li><b>Fix It:</b> Repairs invalid rings via geometry validation, prunes sharp "
+                "spikes if enabled, and writes clean polygons back to the source dataset.</li>"
+                "</ul>",
+            ),
+        ],
+        accent_color="#FF8C00",
+        badge_text="Orange #FF8C00",
+        diagram_file="poly_self_intersection.png",
+        diagram_width=270,
+    ),
     "chkPruneSpikes": _build_help_html(
         "Prune Extreme Boundary Spikes",
         "Boolean Checkbox | Default: Checked (True)",
@@ -231,8 +253,6 @@ PARAMETER_HELP_DOCS: dict[str, str] = {
         ],
         accent_color="#FF8C00",
         badge_text="Orange #FF8C00",
-        diagram_file="poly_self_intersection.png",
-        diagram_width=320,
     ),
     "spinSpikeAngle": _build_help_html(
         "Minimum Spike Vertex Angle (deg)",
@@ -260,8 +280,6 @@ PARAMETER_HELP_DOCS: dict[str, str] = {
         ],
         accent_color="#FF8C00",
         badge_text="Orange #FF8C00",
-        diagram_file="poly_self_intersection.png",
-        diagram_width=320,
     ),
     "btnScanSelfIntersect": _build_help_html(
         "Scan - 1. Ring Self-Intersection",
@@ -272,8 +290,6 @@ PARAMETER_HELP_DOCS: dict[str, str] = {
         [],
         accent_color="#FF8C00",
         badge_text="Orange #FF8C00",
-        diagram_file="poly_self_intersection.png",
-        diagram_width=320,
     ),
     "btnFixSelfIntersect": _build_help_html(
         "Fix It - 1. Ring Self-Intersection",
@@ -284,34 +300,54 @@ PARAMETER_HELP_DOCS: dict[str, str] = {
         [],
         accent_color="#FF8C00",
         badge_text="Orange #FF8C00",
-        diagram_file="poly_self_intersection.png",
-        diagram_width=320,
+    ),
+    "grpOverlap": _build_help_html(
+        "2. Overlap Polygon",
+        "Polygon Topology Tool",
+        "An overlap occurs when two polygon features cover the same geographic area, such as "
+        "overlapping zoning boundaries or an enclave parcel nested inside a surrounding polygon. "
+        "Unresolved overlaps double-count surface area and distort land-cover statistics.",
+        [
+            (
+                "What This Tool Does:",
+                "<ul>"
+                "<li><b>Scan:</b> Detects pairwise and contained overlaps across the layer and "
+                "outputs a temporary Red error layer showing exact intersection footprints.</li>"
+                "<li><b>Fix It:</b> Resolves all overlaps using the chosen strategy (defaulting to "
+                "cutting a clean hole in the host polygon) and updates the source dataset.</li>"
+                "</ul>",
+            ),
+        ],
+        accent_color="#FF2400",
+        badge_text="Red #FF2400",
+        diagram_file="poly_overlap.png",
+        diagram_width=270,
     ),
     "cmbOverlapRule": _build_help_html(
         "Overlap Resolution Rule",
-        "ComboBox (3 Strategies) | Default: Cut Hole in Host Polygon (Keep All Features)",
+        "ComboBox (3 Strategies) | Default: Cut Hole in Host Polygon",
         "Determines how contested intersection zones and 100% contained overlaps (enclave "
         "polygons sitting inside larger host polygons) are resolved during <b>Fix It</b>.",
         [
             (
                 "Option-by-Option Breakdown:",
                 "<ul>"
-                "<li><b>Cut Hole in Host Polygon (Keep All Features)</b> <i>(Default / Option A)</i>: "
+                "<li><b>Cut Hole in Host Polygon</b> <i>(Default)</i>: "
                 "When a polygon is 100% contained inside a larger host polygon (or forms an enclave), "
                 "carves its exact footprint as an interior hole inside the host polygon so both features "
                 "remain intact with zero overlap. For partial peer overlaps, performs precision coverage "
                 "noding to assign the overlap deterministically without deleting either feature. "
-                "<span class='example'>Example: A 2-hectare urban settlement polygon situated inside a "
-                "500-hectare protected forest polygon remains intact while the forest polygon receives a "
-                "clean interior ring around the settlement.</span></li>"
+                "<span class='example'>Example: A 2-hectare urban parcel situated inside a "
+                "500-hectare forest polygon remains intact while the forest polygon receives a "
+                "clean interior ring around the enclave.</span></li>"
                 "<li><b>Subtract Overlap from Larger Polygon</b>: "
                 "Subtracts every overlap region from whichever intersecting polygon has the larger "
                 "total area, keeping the smaller polygon completely unaltered. "
                 "<span class='example'>Example: Small verified water-body or substation polygons "
-                "overlapping a massive generalized regional agriculture polygon retain their exact "
+                "overlapping a large regional agriculture polygon retain their exact "
                 "surveyed boundaries while the larger block yields the overlap strip.</span></li>"
-                "<li><b>Keep Lower FID (Subtract from Higher FID)</b>: "
-                "Prioritizes the feature with the lower feature ID (FID/OBJECTID) and subtracts the "
+                "<li><b>Keep Lower FID</b>: "
+                "Prioritizes the feature with the lower feature ID (FID) and subtracts the "
                 "overlapping region from higher-FID features. "
                 "<span class='example'>Example: Master base-map parcels (FID 1-200) must remain "
                 "frozen while newly appended digitizing batches (FID 800+) are trimmed back against them.</span></li>"
@@ -320,8 +356,6 @@ PARAMETER_HELP_DOCS: dict[str, str] = {
         ],
         accent_color="#FF2400",
         badge_text="Red #FF2400",
-        diagram_file="poly_overlap.png",
-        diagram_width=220,
     ),
     "spinMinOverlapArea": _build_help_html(
         "Minimum Overlap Area (m2)",
@@ -331,7 +365,7 @@ PARAMETER_HELP_DOCS: dict[str, str] = {
         [
             (
                 "When to Increase:",
-                "Increase to <code>0.500000 - 2.000000 m2</code> during preliminary regional RTRW "
+                "Increase to <code>0.500000 - 2.000000 m2</code> during preliminary regional land-use "
                 "audits (1:50,000) to prioritize major zoning conflicts first without cluttering the "
                 "error layer with sub-meter snapping jitter. <span class='example'>Example: Set to "
                 "1.000000 m2 to inspect only substantive overlaps exceeding one square meter before "
@@ -347,8 +381,6 @@ PARAMETER_HELP_DOCS: dict[str, str] = {
         ],
         accent_color="#FF2400",
         badge_text="Red #FF2400",
-        diagram_file="poly_overlap.png",
-        diagram_width=220,
     ),
     "chkIncludeMicroOverlap": _build_help_html(
         "Include Micro-Overlaps Below Minimum Area Threshold",
@@ -370,8 +402,6 @@ PARAMETER_HELP_DOCS: dict[str, str] = {
         ],
         accent_color="#FF2400",
         badge_text="Red #FF2400",
-        diagram_file="poly_overlap.png",
-        diagram_width=220,
     ),
     "btnScanOverlap": _build_help_html(
         "Scan - 2. Overlap Polygon",
@@ -382,8 +412,6 @@ PARAMETER_HELP_DOCS: dict[str, str] = {
         [],
         accent_color="#FF2400",
         badge_text="Red #FF2400",
-        diagram_file="poly_overlap.png",
-        diagram_width=220,
     ),
     "btnFixOverlap": _build_help_html(
         "Fix It - 2. Overlap Polygon",
@@ -394,8 +422,28 @@ PARAMETER_HELP_DOCS: dict[str, str] = {
         [],
         accent_color="#FF2400",
         badge_text="Red #FF2400",
-        diagram_file="poly_overlap.png",
-        diagram_width=220,
+    ),
+    "grpInternalGap": _build_help_html(
+        "3. Internal Gap",
+        "Polygon Topology Tool",
+        "An internal gap is an unattributed empty void completely surrounded by adjacent polygons. "
+        "Filling interior voids eliminates missing slivers in continuous coverages while strictly "
+        "preserving the outer perimeter boundary of the dataset.",
+        [
+            (
+                "What This Tool Does:",
+                "<ul>"
+                "<li><b>Scan:</b> Extracts interior voids enclosed strictly inside the polygon "
+                "union (never flagging exterior concavities) into a temporary Purple error layer.</li>"
+                "<li><b>Fix It:</b> Merges every internal gap into its winning neighbor polygon "
+                "according to the selected Gap Merge Rule without altering outer boundaries.</li>"
+                "</ul>",
+            ),
+        ],
+        accent_color="#9B30FF",
+        badge_text="Purple #9B30FF",
+        diagram_file="poly_gap.png",
+        diagram_width=270,
     ),
     "cmbGapRule": _build_help_html(
         "Gap Merge Rule",
@@ -411,13 +459,13 @@ PARAMETER_HELP_DOCS: dict[str, str] = {
                 "Merges each internal void into the touching neighbor polygon that shares the longest "
                 "common perimeter segment with that gap. "
                 "<span class='example'>Example: A narrow 2 m x 120 m unattributed gap between a large "
-                "rice-field zone (120 m border) and a narrow access road end-cap (2 m border) naturally "
-                "merges into the rice-field zone.</span></li>"
+                "cropland zone (120 m border) and a narrow access road end-cap (2 m border) naturally "
+                "merges into the cropland zone.</span></li>"
                 "<li><b>Largest Neighbor Area</b>: "
                 "Merges each internal void into the adjacent polygon with the largest total area. "
                 "<span class='example'>Example: Small unmapped voids scattered around small rural "
-                "settlement polygons and an expansive surrounding plantation block are absorbed into the "
-                "dominant plantation polygon.</span></li>"
+                "settlement polygons and an expansive surrounding forest block are absorbed into the "
+                "dominant forest polygon.</span></li>"
                 "<li><b>Smallest Neighbor Area</b>: "
                 "Merges each internal void into the adjacent polygon with the smallest total area. "
                 "<span class='example'>Example: When small surveyed infill parcels adjoin huge base "
@@ -428,8 +476,6 @@ PARAMETER_HELP_DOCS: dict[str, str] = {
         ],
         accent_color="#9B30FF",
         badge_text="Purple #9B30FF",
-        diagram_file="poly_gap.png",
-        diagram_width=220,
     ),
     "btnScanGap": _build_help_html(
         "Scan - 3. Internal Gap",
@@ -440,8 +486,6 @@ PARAMETER_HELP_DOCS: dict[str, str] = {
         [],
         accent_color="#9B30FF",
         badge_text="Purple #9B30FF",
-        diagram_file="poly_gap.png",
-        diagram_width=220,
     ),
     "btnFixGap": _build_help_html(
         "Fix It - 3. Internal Gap",
@@ -452,8 +496,28 @@ PARAMETER_HELP_DOCS: dict[str, str] = {
         [],
         accent_color="#9B30FF",
         badge_text="Purple #9B30FF",
-        diagram_file="poly_gap.png",
-        diagram_width=220,
+    ),
+    "grpSliver": _build_help_html(
+        "4. Sliver Polygon",
+        "Polygon Topology Tool",
+        "A sliver polygon is a tiny, narrow, or disconnected polygon fragment left behind by "
+        "boundary misalignment or overlay digitization. Slivers clutter attribute tables and produce "
+        "invalid micro-features during cartographic and analytical workflows.",
+        [
+            (
+                "What This Tool Does:",
+                "<ul>"
+                "<li><b>Scan:</b> Identifies micro polygons, elongated low-compactness slivers, "
+                "and tiny disconnected MultiPolygon parts in a temporary Yellow error layer.</li>"
+                "<li><b>Fix It:</b> Prunes tiny MultiPolygon parts and merges standalone slivers into "
+                "adjacent neighbors using the selected Sliver Merge Rule.</li>"
+                "</ul>",
+            ),
+        ],
+        accent_color="#FFD700",
+        badge_text="Yellow #FFD700",
+        diagram_file="poly_sliver.png",
+        diagram_width=270,
     ),
     "spinSliverArea": _build_help_html(
         "Absolute Sliver Area Threshold (m2)",
@@ -464,10 +528,10 @@ PARAMETER_HELP_DOCS: dict[str, str] = {
             (
                 "When to Increase:",
                 "Increase to <code>50.0000 - 250.0000 m2</code> for medium/regional spatial planning "
-                "maps (1:25,000 or 1:50,000 RTRW) where tiny standalone polygon fragments below 100 m2 "
-                "cannot represent valid zoning units. <span class='example'>Example: A provincial "
-                "land-cover map produced by dissolving overlay outputs often leaves 30-80 m2 residual "
-                "polygons that should be merged away with a 100 m2 threshold.</span>",
+                "maps (1:25,000 or 1:50,000 regional zoning) where tiny standalone polygon fragments "
+                "below 100 m2 cannot represent valid zoning units. <span class='example'>Example: A "
+                "regional land-cover map produced by dissolving overlay outputs often leaves 30-80 m2 "
+                "residual polygons that should be merged away with a 100 m2 threshold.</span>",
             ),
             (
                 "When to Decrease:",
@@ -479,8 +543,6 @@ PARAMETER_HELP_DOCS: dict[str, str] = {
         ],
         accent_color="#FFD700",
         badge_text="Yellow #FFD700",
-        diagram_file="poly_sliver.png",
-        diagram_width=220,
     ),
     "spinSliverPP": _build_help_html(
         "Polsby-Popper Compactness Threshold",
@@ -507,8 +569,6 @@ PARAMETER_HELP_DOCS: dict[str, str] = {
         ],
         accent_color="#FFD700",
         badge_text="Yellow #FFD700",
-        diagram_file="poly_sliver.png",
-        diagram_width=220,
     ),
     "spinSliverMaxAreaPP": _build_help_html(
         "Max Area for Compactness Rule (m2)",
@@ -533,8 +593,6 @@ PARAMETER_HELP_DOCS: dict[str, str] = {
         ],
         accent_color="#FFD700",
         badge_text="Yellow #FFD700",
-        diagram_file="poly_sliver.png",
-        diagram_width=220,
     ),
     "spinPartMinArea": _build_help_html(
         "Min MultiPolygon Part Area (m2)",
@@ -560,8 +618,6 @@ PARAMETER_HELP_DOCS: dict[str, str] = {
         ],
         accent_color="#FFD700",
         badge_text="Yellow #FFD700",
-        diagram_file="poly_sliver.png",
-        diagram_width=220,
     ),
     "cmbSliverRule": _build_help_html(
         "Sliver Merge Rule",
@@ -580,21 +636,19 @@ PARAMETER_HELP_DOCS: dict[str, str] = {
                 "Merges each sliver into whichever touching neighbor polygon has the largest total area. "
                 "<span class='example'>Example: Scattered sub-5 m2 remnants between small residential "
                 "lots and a vast surrounding plantation zone merge into the plantation zone.</span></li>"
-                "<li><b>Same Attribute Class (TEMA/JENIS)</b>: "
+                "<li><b>Same Attribute Class</b>: "
                 "Prefers merging the sliver into an adjacent neighbor sharing matching thematic "
-                "classification fields (such as <code>TEMA</code> and <code>JENIS</code>), falling back "
+                "classification attributes (such as land-use class or zoning type), falling back "
                 "to longest shared boundary when no touching neighbor shares the same class. "
-                "<span class='example'>Example: In an RTRW layer like <code>vector_data_test.shp</code>, "
-                "a 6 m2 <code>Permukiman</code> sliver bordered by both <code>Permukiman</code> and "
-                "<code>Sungai</code> merges into the matching <code>Permukiman</code> neighbor to preserve "
+                "<span class='example'>Example: In a land-cover layer, "
+                "a 6 m2 <code>Residential</code> sliver bordered by both <code>Residential</code> and "
+                "<code>Water</code> merges into the matching <code>Residential</code> neighbor to preserve "
                 "thematic accuracy.</span></li>"
                 "</ul>",
             ),
         ],
         accent_color="#FFD700",
         badge_text="Yellow #FFD700",
-        diagram_file="poly_sliver.png",
-        diagram_width=220,
     ),
     "btnScanSliver": _build_help_html(
         "Scan - 4. Sliver Polygon",
@@ -605,8 +659,6 @@ PARAMETER_HELP_DOCS: dict[str, str] = {
         [],
         accent_color="#FFD700",
         badge_text="Yellow #FFD700",
-        diagram_file="poly_sliver.png",
-        diagram_width=220,
     ),
     "btnFixSliver": _build_help_html(
         "Fix It - 4. Sliver Polygon",
@@ -617,8 +669,6 @@ PARAMETER_HELP_DOCS: dict[str, str] = {
         [],
         accent_color="#FFD700",
         badge_text="Yellow #FFD700",
-        diagram_file="poly_sliver.png",
-        diagram_width=220,
     ),
 }
 
@@ -668,14 +718,20 @@ class OfficeBoyDialog(QtWidgets.QDialog, FORM_CLASS):
             ("spinSpikeAngle", self.spinSpikeAngle),
             ("btnScanSelfIntersect", self.btnScanSelfIntersect),
             ("btnFixSelfIntersect", self.btnFixSelfIntersect),
+            ("grpSelfIntersection", self.grpSelfIntersection),
+            ("grpSelfIntersection", self.btnHelpSelfIntersect),
             ("cmbOverlapRule", self.cmbOverlapRule),
             ("spinMinOverlapArea", self.spinMinOverlapArea),
             ("chkIncludeMicroOverlap", self.chkIncludeMicroOverlap),
             ("btnScanOverlap", self.btnScanOverlap),
             ("btnFixOverlap", self.btnFixOverlap),
+            ("grpOverlap", self.grpOverlap),
+            ("grpOverlap", self.btnHelpOverlap),
             ("cmbGapRule", self.cmbGapRule),
             ("btnScanGap", self.btnScanGap),
             ("btnFixGap", self.btnFixGap),
+            ("grpInternalGap", self.grpInternalGap),
+            ("grpInternalGap", self.btnHelpGap),
             ("spinSliverArea", self.spinSliverArea),
             ("spinSliverPP", self.spinSliverPP),
             ("spinSliverMaxAreaPP", self.spinSliverMaxAreaPP),
@@ -683,6 +739,8 @@ class OfficeBoyDialog(QtWidgets.QDialog, FORM_CLASS):
             ("cmbSliverRule", self.cmbSliverRule),
             ("btnScanSliver", self.btnScanSliver),
             ("btnFixSliver", self.btnFixSliver),
+            ("grpSliver", self.grpSliver),
+            ("grpSliver", self.btnHelpSliver),
         ]
         for key, widget in interactive_widgets:
             self._help_widget_map[widget] = key
@@ -710,6 +768,19 @@ class OfficeBoyDialog(QtWidgets.QDialog, FORM_CLASS):
         self.btnRefreshLayers.clicked.connect(self.refresh_layers)
         self.btnClearLog.clicked.connect(self._clear_log)
         self.btnClose.clicked.connect(self.close)
+
+        self.btnHelpSelfIntersect.clicked.connect(
+            lambda _checked=False: self._show_help_for("grpSelfIntersection")
+        )
+        self.btnHelpOverlap.clicked.connect(
+            lambda _checked=False: self._show_help_for("grpOverlap")
+        )
+        self.btnHelpGap.clicked.connect(
+            lambda _checked=False: self._show_help_for("grpInternalGap")
+        )
+        self.btnHelpSliver.clicked.connect(
+            lambda _checked=False: self._show_help_for("grpSliver")
+        )
 
         self.btnScanSelfIntersect.clicked.connect(self._on_scan_self_intersection)
         self.btnFixSelfIntersect.clicked.connect(self._on_fix_self_intersection)
