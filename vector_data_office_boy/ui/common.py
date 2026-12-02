@@ -332,3 +332,118 @@ def install_help_event_filters(
             widget.currentIndexChanged.connect(lambda _idx, k=key: show_help_fn(k))
         elif isinstance(widget, QtWidgets.QCheckBox):
             widget.toggled.connect(lambda _checked, k=key: show_help_fn(k))
+
+
+def populate_attr_match_mode_combo(
+    combo: QtWidgets.QComboBox,
+    ignore_label: str,
+) -> None:
+    """Populate Attribute Matching Mode combo with All Non-ID, Ignore, and Multi-Field modes."""
+    prev_data = combo.currentData()
+    combo.blockSignals(True)
+    try:
+        combo.clear()
+        combo.addItem("(All Non-ID Attributes)", "all_non_id")
+        combo.addItem(ignore_label, "ignore_attributes")
+        combo.addItem("Select Specific Fields (1 or more)...", "field")
+        if prev_data is not None:
+            idx = combo.findData(prev_data)
+            if idx >= 0:
+                combo.setCurrentIndex(idx)
+    finally:
+        combo.blockSignals(False)
+
+
+def get_checked_field_names(list_widget: QtWidgets.QListWidget) -> tuple[str, ...]:
+    """Return the checked attribute field names from a checkable QListWidget."""
+    selected: list[str] = []
+    for idx in range(list_widget.count()):
+        item = list_widget.item(idx)
+        if item is not None and item.checkState() == Qt.CheckState.Checked:
+            name = item.text().strip()
+            if name:
+                selected.append(name)
+    return tuple(selected)
+
+
+def update_checked_fields_label(
+    list_widget: QtWidgets.QListWidget,
+    count_label: QtWidgets.QLabel,
+) -> None:
+    """Update the live selection counter label beside Select All / Clear buttons."""
+    checked = get_checked_field_names(list_widget)
+    count = len(checked)
+    if count == 0:
+        count_label.setText("0 fields selected")
+    elif count == 1:
+        count_label.setText(f"1 field selected: {checked[0]}")
+    elif count <= 3:
+        count_label.setText(f"{count} fields selected: {', '.join(checked)}")
+    else:
+        preview = ", ".join(checked[:3])
+        count_label.setText(f"{count} fields selected: {preview} (+{count - 3} more)")
+
+
+def populate_checkable_field_list(
+    list_widget: QtWidgets.QListWidget,
+    layer: Any,
+    count_label: QtWidgets.QLabel,
+) -> None:
+    """Populate a checkable QListWidget from a layer's fields while preserving checked names."""
+    previously_checked = set(get_checked_field_names(list_widget))
+    list_widget.blockSignals(True)
+    try:
+        list_widget.clear()
+        if isinstance(layer, QgsVectorLayer) and layer.isValid():
+            for field in layer.fields():
+                fname = str(field.name())
+                item = QtWidgets.QListWidgetItem(fname)
+                item.setFlags(Qt.ItemFlag.ItemIsUserCheckable | Qt.ItemFlag.ItemIsEnabled)
+                state = (
+                    Qt.CheckState.Checked
+                    if fname in previously_checked
+                    else Qt.CheckState.Unchecked
+                )
+                item.setCheckState(state)
+                list_widget.addItem(item)
+    finally:
+        list_widget.blockSignals(False)
+    update_checked_fields_label(list_widget, count_label)
+
+
+def set_all_checkable_fields(
+    list_widget: QtWidgets.QListWidget,
+    checked: bool,
+    count_label: QtWidgets.QLabel,
+) -> None:
+    """Check or uncheck all items in a checkable field QListWidget."""
+    target_state = Qt.CheckState.Checked if checked else Qt.CheckState.Unchecked
+    list_widget.blockSignals(True)
+    try:
+        for idx in range(list_widget.count()):
+            item = list_widget.item(idx)
+            if item is not None:
+                item.setCheckState(target_state)
+    finally:
+        list_widget.blockSignals(False)
+    update_checked_fields_label(list_widget, count_label)
+
+
+def validate_attr_match_fields(
+    parent: QtWidgets.QWidget,
+    match_mode: str,
+    list_widget: QtWidgets.QListWidget,
+) -> tuple[bool, tuple[str, ...]]:
+    """Validate that at least one field is checked when multi-field mode is active."""
+    if match_mode != "field":
+        return True, ()
+    checked = get_checked_field_names(list_widget)
+    if not checked:
+        QtWidgets.QMessageBox.warning(
+            parent,
+            "Attribute Field Selection Required",
+            "Please check at least one attribute field in the field list when "
+            "'Select Specific Fields (1 or more)...' mode is active.",
+        )
+        return False, ()
+    return True, checked

@@ -16,6 +16,7 @@ from vector_data_office_boy.core.detector_point import (
     attribute_signature,
     normalize_attr_value,
     prepare_metric_features,
+    resolve_match_fields,
 )
 from vector_data_office_boy.core.geom_backend import (
     HAS_PYPROJ,
@@ -1211,11 +1212,21 @@ def detect_pseudo_nodes(
     cfg: LinePseudoNodeConfig,
 ) -> list[PseudoNodeMatch]:
     """Find degree-2 shared endpoints matching attributes without touching a third line."""
-    if cfg.match_mode == "field" and not cfg.match_field.strip():
-        raise ValueError("match_field must be provided when match_mode is 'field'.")
+    if cfg.match_mode == "field" and not resolve_match_fields(
+        cfg.match_field, cfg.match_fields
+    ):
+        raise ValueError(
+            "At least one attribute field must be provided when match_mode is 'field'."
+        )
 
     signatures = [
-        attribute_signature(attrs, loaded.field_names, cfg.match_mode, cfg.match_field)
+        attribute_signature(
+            attrs,
+            loaded.field_names,
+            cfg.match_mode,
+            cfg.match_field,
+            match_fields=cfg.match_fields,
+        )
         for attrs in loaded.attributes
     ]
 
@@ -1308,6 +1319,12 @@ def scan_line_pseudo_nodes(
 ) -> ScanResult:
     """Detect degree-2 pseudo-nodes connecting features with matching attributes."""
     cfg = config or LinePseudoNodeConfig()
+    if cfg.match_mode == "field" and not resolve_match_fields(
+        cfg.match_field, cfg.match_fields
+    ):
+        raise ValueError(
+            "At least one attribute field must be provided when match_mode is 'field'."
+        )
     loaded, ctx, metric_geoms, oid_refs, curved_count = prepare_metric_features(
         source,
         selected_only=cfg.selected_only,

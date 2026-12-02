@@ -244,14 +244,94 @@
                  <item row="1" column="1">
                   <widget class="QComboBox" name="cmbAttrMatchField"/>
                  </item>
-                 <item row="2" column="0">
+                 <item row="2" column="0" colspan="2">
+                  <widget class="QWidget" name="widgetAttrFields">
+                   <property name="visible">
+                    <bool>false</bool>
+                   </property>
+                   <layout class="QVBoxLayout" name="vboxAttrFields">
+                    <property name="spacing">
+                     <number>4</number>
+                    </property>
+                    <property name="leftMargin">
+                     <number>0</number>
+                    </property>
+                    <property name="topMargin">
+                     <number>2</number>
+                    </property>
+                    <property name="rightMargin">
+                     <number>0</number>
+                    </property>
+                    <property name="bottomMargin">
+                     <number>2</number>
+                    </property>
+                    <item>
+                     <widget class="QListWidget" name="lstAttrMatchFields">
+                      <property name="maximumSize">
+                       <size>
+                        <width>16777215</width>
+                        <height>96</height>
+                       </size>
+                      </property>
+                     </widget>
+                    </item>
+                    <item>
+                     <layout class="QHBoxLayout" name="hboxAttrFieldsButtons">
+                      <property name="spacing">
+                       <number>6</number>
+                      </property>
+                      <item>
+                       <widget class="QPushButton" name="btnAttrFieldsAll">
+                        <property name="text">
+                         <string>Select All</string>
+                        </property>
+                        <property name="autoDefault">
+                         <bool>false</bool>
+                        </property>
+                        <property name="default">
+                         <bool>false</bool>
+                        </property>
+                       </widget>
+                      </item>
+                      <item>
+                       <widget class="QPushButton" name="btnAttrFieldsClear">
+                        <property name="text">
+                         <string>Clear</string>
+                        </property>
+                        <property name="autoDefault">
+                         <bool>false</bool>
+                        </property>
+                        <property name="default">
+                         <bool>false</bool>
+                        </property>
+                       </widget>
+                      </item>
+                      <item>
+                       <widget class="QLabel" name="lblAttrFieldsCount">
+                        <property name="sizePolicy">
+                         <sizepolicy hsizetype="Expanding" vsizetype="Preferred">
+                          <horstretch>1</horstretch>
+                          <verstretch>0</verstretch>
+                         </sizepolicy>
+                        </property>
+                        <property name="text">
+                         <string>0 fields selected</string>
+                        </property>
+                       </widget>
+                      </item>
+                     </layout>
+                    </item>
+                   </layout>
+                  </widget>
+                 </item>
+                 <item row="3" column="0">
                   <widget class="QLabel" name="lblDuplicateFixRule">
                    <property name="text">
                     <string>Resolution Rule:</string>
                    </property>
                   </widget>
                  </item>
-                 <item row="2" column="1">
+                 <item row="3" column="1">
                   <widget class="QComboBox" name="cmbDuplicateFixRule">
                    <item>
                     <property name="text">
@@ -275,14 +355,14 @@
                    </item>
                   </widget>
                  </item>
-                 <item row="3" column="0">
+                 <item row="4" column="0">
                   <widget class="QLabel" name="lblOffsetDist">
                    <property name="text">
                     <string>Radial Offset Distance (m):</string>
                    </property>
                   </widget>
                  </item>
-                 <item row="3" column="1">
+                 <item row="4" column="1">
                   <widget class="QDoubleSpinBox" name="spinOffsetDist">
                    <property name="enabled">
                     <bool>false</bool>

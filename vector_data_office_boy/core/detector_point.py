@@ -74,20 +74,39 @@ def attribute_completeness(attrs: dict[str, Any], field_names: list[str]) -> int
     return sum(1 for name in field_names if normalize_attr_value(attrs.get(name)) != "")
 
 
+def resolve_match_fields(
+    match_field: str = "",
+    match_fields: tuple[str, ...] | list[str] = (),
+) -> tuple[str, ...]:
+    """Resolve ordered, deduplicated field names for 'field' attribute matching."""
+    if isinstance(match_fields, str):
+        raw_items = [match_fields]
+    else:
+        raw_items = list(match_fields or ())
+    cleaned = list(dict.fromkeys(str(f).strip() for f in raw_items if str(f).strip()))
+    if cleaned:
+        return tuple(cleaned)
+    single = (match_field or "").strip()
+    return (single,) if single else ()
+
+
 def attribute_signature(
     attrs: dict[str, Any],
     field_names: list[str],
     match_mode: str,
     match_field: str = "",
+    match_fields: tuple[str, ...] | list[str] = (),
 ) -> tuple[Any, ...]:
     """Compute a comparable attribute key according to the configured match_mode."""
     if match_mode == "ignore_attributes":
         return ()
     if match_mode == "field":
-        target = match_field.strip()
-        if not target:
-            raise ValueError("match_field must be provided when match_mode is 'field'.")
-        return (normalize_attr_value(attrs.get(target)),)
+        targets = resolve_match_fields(match_field, match_fields)
+        if not targets:
+            raise ValueError(
+                "At least one attribute field must be provided when match_mode is 'field'."
+            )
+        return tuple(normalize_attr_value(attrs.get(t)) for t in targets)
     # all_non_id
     return tuple(
         normalize_attr_value(attrs.get(name))
@@ -102,12 +121,17 @@ def attributes_match(
     field_names: list[str],
     match_mode: str,
     match_field: str = "",
+    match_fields: tuple[str, ...] | list[str] = (),
 ) -> bool:
     """Return True if two features match under the requested attribute matching mode."""
     if match_mode == "ignore_attributes":
         return True
-    sig_a = attribute_signature(attrs_a, field_names, match_mode, match_field)
-    sig_b = attribute_signature(attrs_b, field_names, match_mode, match_field)
+    sig_a = attribute_signature(
+        attrs_a, field_names, match_mode, match_field, match_fields=match_fields
+    )
+    sig_b = attribute_signature(
+        attrs_b, field_names, match_mode, match_field, match_fields=match_fields
+    )
     return sig_a == sig_b
 
 
@@ -174,15 +198,25 @@ def find_duplicate_point_clusters(
     cfg: PointDuplicateConfig,
 ) -> list[list[int]]:
     """Cluster duplicate/near-duplicate points respecting attribute matching rules."""
+    if cfg.match_mode == "field" and not resolve_match_fields(
+        cfg.match_field, cfg.match_fields
+    ):
+        raise ValueError(
+            "At least one attribute field must be provided when match_mode is 'field'."
+        )
+
     n = len(metric_geoms)
     if n < 2:
         return []
 
-    if cfg.match_mode == "field" and not cfg.match_field.strip():
-        raise ValueError("match_field must be provided when match_mode is 'field'.")
-
     signatures = [
-        attribute_signature(attrs, loaded.field_names, cfg.match_mode, cfg.match_field)
+        attribute_signature(
+            attrs,
+            loaded.field_names,
+            cfg.match_mode,
+            cfg.match_field,
+            match_fields=cfg.match_fields,
+        )
         for attrs in loaded.attributes
     ]
 
@@ -247,6 +281,12 @@ def scan_point_duplicates(
 ) -> ScanResult:
     """Detect exact and near-duplicate point clusters with attribute-aware filtering."""
     cfg = config or PointDuplicateConfig()
+    if cfg.match_mode == "field" and not resolve_match_fields(
+        cfg.match_field, cfg.match_fields
+    ):
+        raise ValueError(
+            "At least one attribute field must be provided when match_mode is 'field'."
+        )
     loaded, ctx, metric_geoms, oid_refs, curved_count = prepare_metric_features(
         source,
         selected_only=cfg.selected_only,

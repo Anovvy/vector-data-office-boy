@@ -314,6 +314,15 @@ def _validate_common_options(curve_chord_tol_m: float) -> None:
         raise ValueError("curve_chord_tol_m must be strictly positive.")
 
 
+def _normalize_match_fields(raw_fields: Any) -> tuple[str, ...]:
+    if raw_fields is None:
+        return ()
+    if isinstance(raw_fields, str):
+        cleaned = raw_fields.strip()
+        return (cleaned,) if cleaned else ()
+    return tuple(str(f).strip() for f in raw_fields if str(f).strip())
+
+
 @dataclass
 class SelfIntersectionConfig:
     """Configuration for ring self-intersection and boundary spike detection/repair."""
@@ -399,6 +408,7 @@ class PointDuplicateConfig:
     tolerance_m: float = 0.001
     match_mode: str = "all_non_id"
     match_field: str = ""
+    match_fields: tuple[str, ...] = ()
     fix_rule: str = "delete_keep_most_complete"
     offset_distance_m: float = 1.0
     selected_only: bool = False
@@ -410,6 +420,7 @@ class PointDuplicateConfig:
         if self.tolerance_m < 0.0:
             raise ValueError("tolerance_m cannot be negative.")
         _validate_choice(self.match_mode, VALID_ATTR_MATCH_MODES, "match_mode")
+        self.match_fields = _normalize_match_fields(self.match_fields)
         _validate_choice(
             self.fix_rule, VALID_POINT_DUPLICATE_FIX_RULES, "point duplicate fix_rule"
         )
@@ -607,6 +618,7 @@ class LinePseudoNodeConfig:
 
     match_mode: str = "all_non_id"
     match_field: str = ""
+    match_fields: tuple[str, ...] = ()
     snap_tolerance_m: float = 1e-4
     selected_only: bool = False
     curve_chord_tol_m: float = 0.005
@@ -615,6 +627,7 @@ class LinePseudoNodeConfig:
     def __post_init__(self) -> None:
         _validate_common_options(self.curve_chord_tol_m)
         _validate_choice(self.match_mode, VALID_ATTR_MATCH_MODES, "match_mode")
+        self.match_fields = _normalize_match_fields(self.match_fields)
         if self.snap_tolerance_m < 0.0:
             raise ValueError("snap_tolerance_m cannot be negative.")
 

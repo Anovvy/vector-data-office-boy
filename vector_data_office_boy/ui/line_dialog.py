@@ -62,8 +62,13 @@ from vector_data_office_boy.ui.common import (
     get_validated_layer,
     install_help_event_filters,
     notify_memory_fallback,
+    populate_attr_match_mode_combo,
+    populate_checkable_field_list,
     populate_vector_layer_combo,
+    set_all_checkable_fields,
+    update_checked_fields_label,
     upsert_summary_row,
+    validate_attr_match_fields,
 )
 
 _UI_PATH = Path(__file__).resolve().parent / "line_dialog_base.ui"
@@ -986,7 +991,7 @@ PARAMETER_HELP_DOCS: dict[str, str] = {
     ),
     "cmbPseudoAttrField": build_help_html(
         "Attribute Matching Mode (Pseudo-Nodes)",
-        "Dynamic ComboBox | Default: (All Non-ID Attributes)",
+        "Mode Selector + Multi-Field Checklist | Default: (All Non-ID Attributes)",
         "Controls attribute comparison before merging two lines meeting at a degree-2 pseudo-node.",
         [
             (
@@ -996,8 +1001,9 @@ PARAMETER_HELP_DOCS: dict[str, str] = {
                 "attributes match (preserves road name or class changes).</li>"
                 "<li><b>(Ignore Attributes - Merge All Degree-2):</b> Merges every degree-2 "
                 "pseudo-node regardless of attributes.</li>"
-                "<li><b>Specific Field Name:</b> Merges chains sharing identical values in the "
-                "selected column.</li>"
+                "<li><b>Select Specific Fields (1 or more)...:</b> Reveals a checkable field list "
+                "so you can select 1, 2, N, or all attribute fields (using Select All / Clear) "
+                "that must match across connected segments before merging.</li>"
                 "</ul>",
             ),
         ],
@@ -1063,10 +1069,14 @@ class LineTopologyDialog(QtWidgets.QDialog, FORM_CLASS):
 
         self.setWindowFlag(Qt.WindowType.Window, True)
         self.setModal(False)
+        populate_attr_match_mode_combo(
+            self.cmbPseudoAttrField, "(Ignore Attributes - Merge All Degree-2)"
+        )
         self._configure_initial_layout()
         self._install_help_filters()
         self._connect_signals()
         self.refresh_layers()
+        self._update_pseudo_fields_visibility()
         self._update_elevation_tolerances()
         self._show_help_for("cmbInputLayer")
 
@@ -1143,6 +1153,9 @@ class LineTopologyDialog(QtWidgets.QDialog, FORM_CLASS):
             ("grpLineDangle", self.grpLineDangle),
             ("grpLineDangle", self.btnHelpLineDangle),
             ("cmbPseudoAttrField", self.cmbPseudoAttrField),
+            ("cmbPseudoAttrField", self.lstPseudoAttrFields),
+            ("cmbPseudoAttrField", self.btnPseudoFieldsAll),
+            ("cmbPseudoAttrField", self.btnPseudoFieldsClear),
             ("spinPseudoSnapTol", self.spinPseudoSnapTol),
             ("btnScanLinePseudoNode", self.btnScanLinePseudoNode),
             ("btnFixLinePseudoNode", self.btnFixLinePseudoNode),
@@ -1164,6 +1177,18 @@ class LineTopologyDialog(QtWidgets.QDialog, FORM_CLASS):
         self.cmbInputLayer.currentIndexChanged.connect(self._refresh_field_combos)
         self.cmbOverlapElevField.currentIndexChanged.connect(self._update_elevation_tolerances)
         self.cmbIntersectElevField.currentIndexChanged.connect(self._update_elevation_tolerances)
+        self.cmbPseudoAttrField.currentIndexChanged.connect(self._update_pseudo_fields_visibility)
+        self.lstPseudoAttrFields.itemChanged.connect(self._on_pseudo_field_item_changed)
+        self.btnPseudoFieldsAll.clicked.connect(
+            lambda _checked=False: set_all_checkable_fields(
+                self.lstPseudoAttrFields, True, self.lblPseudoFieldsCount
+            )
+        )
+        self.btnPseudoFieldsClear.clicked.connect(
+            lambda _checked=False: set_all_checkable_fields(
+                self.lstPseudoAttrFields, False, self.lblPseudoFieldsCount
+            )
+        )
 
         self.btnHelpLineMultipart.clicked.connect(
             lambda _checked=False: self._show_help_for("grpLineMultipart")
@@ -1314,25 +1339,22 @@ class LineTopologyDialog(QtWidgets.QDialog, FORM_CLASS):
         self._populate_elev_combo(self.cmbOverlapElevField, field_names)
         self._populate_elev_combo(self.cmbIntersectElevField, field_names)
 
-        prev_pseudo = self.cmbPseudoAttrField.currentData()
-        self.cmbPseudoAttrField.blockSignals(True)
-        try:
-            self.cmbPseudoAttrField.clear()
-            self.cmbPseudoAttrField.addItem("(All Non-ID Attributes)", ("all_non_id", ""))
-            self.cmbPseudoAttrField.addItem(
-                "(Ignore Attributes - Merge All Degree-2)",
-                ("ignore_attributes", ""),
-            )
-            for fname in field_names:
-                self.cmbPseudoAttrField.addItem(fname, ("field", fname))
-            if prev_pseudo is not None:
-                idx = self.cmbPseudoAttrField.findData(prev_pseudo)
-                if idx >= 0:
-                    self.cmbPseudoAttrField.setCurrentIndex(idx)
-        finally:
-            self.cmbPseudoAttrField.blockSignals(False)
-
+        populate_checkable_field_list(
+            self.lstPseudoAttrFields,
+            layer,
+            self.lblPseudoFieldsCount,
+        )
+        self._update_pseudo_fields_visibility()
         self._update_elevation_tolerances()
+
+    def _update_pseudo_fields_visibility(self) -> None:
+        """Show the multi-field checklist only when field-based matching is selected."""
+        is_field_mode = str(self.cmbPseudoAttrField.currentData() or "") == "field"
+        self.widgetPseudoAttrFields.setVisible(is_field_mode)
+
+    def _on_pseudo_field_item_changed(self, _item: QtWidgets.QListWidgetItem) -> None:
+        """Update the selected pseudo-node attribute fields summary label."""
+        update_checked_fields_label(self.lstPseudoAttrFields, self.lblPseudoFieldsCount)
 
     def _set_busy(self, busy: bool) -> None:
         """Enable or disable all Line action buttons during active execution."""
@@ -1492,12 +1514,18 @@ class LineTopologyDialog(QtWidgets.QDialog, FORM_CLASS):
         )
 
     def _build_pseudo_node_cfg(self) -> Any:
-        match_mode, match_field = self._read_mode_and_field(
-            self.cmbPseudoAttrField, "all_non_id"
+        match_mode = str(self.cmbPseudoAttrField.currentData() or "all_non_id")
+        valid, selected_fields = validate_attr_match_fields(
+            self,
+            match_mode,
+            self.lstPseudoAttrFields,
         )
+        if not valid:
+            return None
         return build_line_pseudo_node_config(
             match_mode=match_mode,
-            match_field=match_field,
+            match_field=selected_fields[0] if selected_fields else "",
+            match_fields=selected_fields,
             snap_tolerance_m=self.spinPseudoSnapTol.value(),
             selected_only=self.chkSelectedOnly.isChecked(),
             curve_chord_tol_m=self.spinCurveChordTol.value(),
@@ -1516,10 +1544,15 @@ class LineTopologyDialog(QtWidgets.QDialog, FORM_CLASS):
         if layer is None:
             return
 
-        self._set_busy(True)
+        busy_started = False
         try:
             ensure_core_available()
             config = config_factory()
+            if config is None:
+                return
+
+            self._set_busy(True)
+            busy_started = True
             self._append_log(
                 f"Starting Scan [{section_label}] ({error_type}) on '{layer.name()}'..."
             )
@@ -1571,7 +1604,8 @@ class LineTopologyDialog(QtWidgets.QDialog, FORM_CLASS):
             self._append_log(traceback.format_exc().rstrip())
             QtWidgets.QMessageBox.warning(self, f"Scan Failed - {section_label}", str(exc))
         finally:
-            self._set_busy(False)
+            if busy_started:
+                self._set_busy(False)
 
     def _execute_fix(
         self,
@@ -1586,10 +1620,15 @@ class LineTopologyDialog(QtWidgets.QDialog, FORM_CLASS):
             return
 
         recalc_attrs = self.chkRecalcAttrs.isChecked()
-        self._set_busy(True)
+        busy_started = False
         try:
             ensure_core_available()
             config = config_factory()
+            if config is None:
+                return
+
+            self._set_busy(True)
+            busy_started = True
             self._append_log(
                 f"Starting Fix It [{section_label}] ({error_type}) on '{layer.name()}' "
                 f"(recalc_attrs={recalc_attrs})..."
@@ -1644,7 +1683,8 @@ class LineTopologyDialog(QtWidgets.QDialog, FORM_CLASS):
             self._append_log(traceback.format_exc().rstrip())
             QtWidgets.QMessageBox.warning(self, f"Fix Failed - {section_label}", str(exc))
         finally:
-            self._set_busy(False)
+            if busy_started:
+                self._set_busy(False)
 
     def _on_scan_multipart(self) -> None:
         self._execute_scan(

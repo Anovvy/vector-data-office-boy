@@ -110,16 +110,21 @@ class _BaseLineAlgorithm(_BaseVectorTopologyAlgorithm):
         context: Any,
         mode_key: str,
         field_key: str,
-    ) -> tuple[str, str]:
+    ) -> tuple[str, tuple[str, ...]]:
         idx = self.parameterAsEnum(parameters, mode_key, context)
         idx = max(0, min(idx, len(ATTR_MATCH_MODE_SLUGS) - 1))
         match_mode = ATTR_MATCH_MODE_SLUGS[idx]
-        match_field = self.parameterAsString(parameters, field_key, context).strip()
-        if match_mode == "field" and not match_field:
+        selected_fields = tuple(
+            str(f).strip()
+            for f in self.parameterAsFields(parameters, field_key, context)
+            if str(f).strip()
+        )
+        if match_mode == "field" and not selected_fields:
             raise QgsProcessingException(
-                "Please select an Attribute Field when Attribute Matching Mode is 'Specific Field'."
+                "Please select at least one Attribute Field when Attribute Matching Mode is "
+                "'Selected Attribute Fields (1 or more)'."
             )
-        return match_mode, match_field
+        return match_mode, selected_fields
 
 
 class _BaseLineLinearErrorScanAlgorithm(_BaseLineAlgorithm):
@@ -1192,8 +1197,9 @@ class _BaseLinePseudoNodeAlgorithm(_BaseLineAlgorithm):
         self.addParameter(
             QgsProcessingParameterField(
                 self.MATCH_FIELD,
-                "Attribute Field (used when Mode is 'Specific Field')",
+                "Attribute Field(s) (used when Mode is 'Selected Attribute Fields')",
                 parentLayerParameterName=self.INPUT,
+                allowMultiple=True,
                 optional=True,
             )
         )
@@ -1235,12 +1241,12 @@ class ScanLinePseudoNodesAlgorithm(_BaseLinePseudoNodeAlgorithm):
         context: Any,
         feedback: Any,
     ) -> dict[str, Any]:
-        match_mode, match_field = self._resolve_match_params(
+        match_mode, match_fields = self._resolve_match_params(
             parameters, context, self.MATCH_MODE, self.MATCH_FIELD
         )
         cfg = build_line_pseudo_node_config(
             match_mode=match_mode,
-            match_field=match_field,
+            match_fields=match_fields,
             snap_tolerance_m=self.parameterAsDouble(parameters, self.SNAP_TOLERANCE_M, context),
             selected_only=self.parameterAsBool(parameters, self.SELECTED_ONLY, context),
             curve_chord_tol_m=self.parameterAsDouble(parameters, self.CURVE_CHORD_TOL_M, context),
@@ -1274,12 +1280,12 @@ class FixLinePseudoNodesAlgorithm(_BaseLinePseudoNodeAlgorithm, _BaseLineFixAlgo
         feedback: Any,
     ) -> dict[str, Any]:
         recalc = self.parameterAsBool(parameters, self.RECALC_ATTRS, context)
-        match_mode, match_field = self._resolve_match_params(
+        match_mode, match_fields = self._resolve_match_params(
             parameters, context, self.MATCH_MODE, self.MATCH_FIELD
         )
         cfg = build_line_pseudo_node_config(
             match_mode=match_mode,
-            match_field=match_field,
+            match_fields=match_fields,
             snap_tolerance_m=self.parameterAsDouble(parameters, self.SNAP_TOLERANCE_M, context),
             selected_only=self.parameterAsBool(parameters, self.SELECTED_ONLY, context),
             curve_chord_tol_m=self.parameterAsDouble(parameters, self.CURVE_CHORD_TOL_M, context),

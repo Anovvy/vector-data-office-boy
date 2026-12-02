@@ -8,7 +8,7 @@ from datetime import datetime
 from pathlib import Path
 from typing import Any
 
-from qgis.core import QgsProject, QgsVectorLayer, QgsWkbTypes
+from qgis.core import QgsProject, QgsWkbTypes
 from qgis.PyQt import QtCore, QtWidgets, uic
 from qgis.PyQt.QtCore import QEvent, Qt
 
@@ -33,8 +33,13 @@ from vector_data_office_boy.ui.common import (
     get_validated_layer,
     install_help_event_filters,
     notify_memory_fallback,
+    populate_attr_match_mode_combo,
+    populate_checkable_field_list,
     populate_vector_layer_combo,
+    set_all_checkable_fields,
+    update_checked_fields_label,
     upsert_summary_row,
+    validate_attr_match_fields,
 )
 
 _UI_PATH = Path(__file__).resolve().parent / "point_dialog_base.ui"
@@ -150,7 +155,7 @@ PARAMETER_HELP_DOCS: dict[str, str] = {
     ),
     "cmbAttrMatchField": build_help_html(
         "Attribute Matching Mode",
-        "Dynamic ComboBox | Default: (All Non-ID Attributes)",
+        "ComboBox (3 Modes) + Multi-Field Checklist | Default: (All Non-ID Attributes)",
         "Controls whether nearby or coincident points must also match on attributes before being "
         "flagged as duplicates.",
         [
@@ -165,9 +170,12 @@ PARAMETER_HELP_DOCS: dict[str, str] = {
                 "<li><b>(Ignore Attributes - Spatial Only)</b>: "
                 "Flags every stacked or clustered point pair within tolerance regardless of "
                 "attribute values, enforcing strict spatial separation.</li>"
-                "<li><b>Specific Field Name</b>: "
-                "Groups points as duplicates only when the chosen attribute column has identical "
-                "values.</li>"
+                "<li><b>Select Specific Fields (1 or more)...</b>: "
+                "Displays a checkable list of layer fields below so you can select 1, 2, or more "
+                "columns (or click <b>Select All</b> / <b>Clear</b>). Points within tolerance are "
+                "flagged as duplicates only when every checked field has identical values. "
+                "<span class='example'>Example: Check both <code>NAME</code> and "
+                "<code>FLOOR</code> so stacked POIs sharing a name on different floors stay separate.</span></li>"
                 "</ul>",
             ),
         ],
@@ -297,9 +305,14 @@ class PointTopologyDialog(QtWidgets.QDialog, FORM_CLASS):
         self.setWindowFlag(Qt.WindowType.Window, True)
         self.setModal(False)
         self._configure_initial_layout()
+        populate_attr_match_mode_combo(
+            self.cmbAttrMatchField,
+            "(Ignore Attributes - Spatial Only)",
+        )
         self._install_help_filters()
         self._connect_signals()
         self.refresh_layers()
+        self._update_attr_fields_visibility()
         self._update_offset_distance_enabled()
         self._show_help_for("cmbInputLayer")
 
@@ -317,6 +330,9 @@ class PointTopologyDialog(QtWidgets.QDialog, FORM_CLASS):
             ("spinCurveChordTol", self.spinCurveChordTol),
             ("spinDuplicateTol", self.spinDuplicateTol),
             ("cmbAttrMatchField", self.cmbAttrMatchField),
+            ("cmbAttrMatchField", self.lstAttrMatchFields),
+            ("cmbAttrMatchField", self.btnAttrFieldsAll),
+            ("cmbAttrMatchField", self.btnAttrFieldsClear),
             ("cmbDuplicateFixRule", self.cmbDuplicateFixRule),
             ("spinOffsetDist", self.spinOffsetDist),
             ("btnScanPointDuplicate", self.btnScanPointDuplicate),
@@ -341,6 +357,18 @@ class PointTopologyDialog(QtWidgets.QDialog, FORM_CLASS):
         self.btnClearLog.clicked.connect(self._clear_log)
         self.btnClose.clicked.connect(self.close)
         self.cmbInputLayer.currentIndexChanged.connect(self._refresh_attribute_fields)
+        self.cmbAttrMatchField.currentIndexChanged.connect(self._update_attr_fields_visibility)
+        self.lstAttrMatchFields.itemChanged.connect(self._on_attr_field_item_changed)
+        self.btnAttrFieldsAll.clicked.connect(
+            lambda _checked=False: set_all_checkable_fields(
+                self.lstAttrMatchFields, True, self.lblAttrFieldsCount
+            )
+        )
+        self.btnAttrFieldsClear.clicked.connect(
+            lambda _checked=False: set_all_checkable_fields(
+                self.lstAttrMatchFields, False, self.lblAttrFieldsCount
+            )
+        )
         self.cmbDuplicateFixRule.currentIndexChanged.connect(self._update_offset_distance_enabled)
 
         self.btnHelpPointDuplicate.clicked.connect(
@@ -398,6 +426,15 @@ class PointTopologyDialog(QtWidgets.QDialog, FORM_CLASS):
         """Enable Radial Offset Distance only when Offset / Nudge Duplicates Radially is active."""
         self.spinOffsetDist.setEnabled(self.cmbDuplicateFixRule.currentIndex() == 3)
 
+    def _update_attr_fields_visibility(self) -> None:
+        """Show multi-field checklist only when 'Select Specific Fields (1 or more)...' is active."""
+        mode = str(self.cmbAttrMatchField.currentData() or "all_non_id")
+        self.widgetAttrFields.setVisible(mode == "field")
+
+    def _on_attr_field_item_changed(self, _item: QtWidgets.QListWidgetItem) -> None:
+        """Update selected field counter live when checklist items are toggled."""
+        update_checked_fields_label(self.lstAttrMatchFields, self.lblAttrFieldsCount)
+
     def refresh_layers(self) -> None:
         """Populate cmbInputLayer with eligible PointGeometry layers and sync fields."""
         populate_vector_layer_combo(
@@ -408,31 +445,12 @@ class PointTopologyDialog(QtWidgets.QDialog, FORM_CLASS):
         self._refresh_attribute_fields()
 
     def _refresh_attribute_fields(self) -> None:
-        """Populate cmbAttrMatchField from the active point layer's attribute schema."""
-        previous_data = self.cmbAttrMatchField.currentData()
+        """Populate lstAttrMatchFields from the active point layer's attribute schema."""
         layer_id = self.cmbInputLayer.currentData()
         project = QgsProject.instance()
         layer = project.mapLayer(layer_id) if (project is not None and layer_id) else None
-
-        self.cmbAttrMatchField.blockSignals(True)
-        try:
-            self.cmbAttrMatchField.clear()
-            self.cmbAttrMatchField.addItem("(All Non-ID Attributes)", ("all_non_id", ""))
-            self.cmbAttrMatchField.addItem(
-                "(Ignore Attributes - Spatial Only)",
-                ("ignore_attributes", ""),
-            )
-            if isinstance(layer, QgsVectorLayer) and layer.isValid():
-                for field in layer.fields():
-                    fname = str(field.name())
-                    self.cmbAttrMatchField.addItem(fname, ("field", fname))
-
-            if previous_data is not None:
-                idx = self.cmbAttrMatchField.findData(previous_data)
-                if idx >= 0:
-                    self.cmbAttrMatchField.setCurrentIndex(idx)
-        finally:
-            self.cmbAttrMatchField.blockSignals(False)
+        populate_checkable_field_list(self.lstAttrMatchFields, layer, self.lblAttrFieldsCount)
+        self._update_attr_fields_visibility()
 
     def _set_busy(self, busy: bool) -> None:
         """Toggle interactive buttons during active Scan or Fix execution."""
@@ -460,20 +478,18 @@ class PointTopologyDialog(QtWidgets.QDialog, FORM_CLASS):
         self.txtLog.clear()
         self.progressBar.setValue(0)
 
-    def _selected_match_mode_and_field(self) -> tuple[str, str]:
-        """Return (match_mode, match_field) from cmbAttrMatchField."""
-        data = self.cmbAttrMatchField.currentData()
-        if isinstance(data, tuple) and len(data) == 2:
-            return str(data[0]), str(data[1])
-        return "all_non_id", ""
-
     def _build_duplicate_cfg(self) -> Any:
-        """Build PointDuplicateConfig from current UI inputs."""
-        match_mode, match_field = self._selected_match_mode_and_field()
+        """Build PointDuplicateConfig from current UI inputs, or return None on invalid field input."""
+        match_mode = str(self.cmbAttrMatchField.currentData() or "all_non_id")
+        is_valid, match_fields = validate_attr_match_fields(
+            self, match_mode, self.lstAttrMatchFields
+        )
+        if not is_valid:
+            return None
         return build_point_duplicate_config(
             tolerance_m=self.spinDuplicateTol.value(),
             match_mode=match_mode,
-            match_field=match_field,
+            match_fields=match_fields,
             rule_index=self.cmbDuplicateFixRule.currentIndex(),
             offset_distance_m=self.spinOffsetDist.value(),
             selected_only=self.chkSelectedOnly.isChecked(),
@@ -501,10 +517,15 @@ class PointTopologyDialog(QtWidgets.QDialog, FORM_CLASS):
         if layer is None:
             return
 
-        self._set_busy(True)
+        busy_started = False
         try:
             ensure_core_available()
             config = config_factory()
+            if config is None:
+                return
+
+            self._set_busy(True)
+            busy_started = True
             self._append_log(
                 f"Starting Scan [{section_label}] ({error_type}) on '{layer.name()}'..."
             )
@@ -556,7 +577,8 @@ class PointTopologyDialog(QtWidgets.QDialog, FORM_CLASS):
             self._append_log(traceback.format_exc().rstrip())
             QtWidgets.QMessageBox.warning(self, f"Scan Failed - {section_label}", str(exc))
         finally:
-            self._set_busy(False)
+            if busy_started:
+                self._set_busy(False)
 
     def _execute_fix(
         self,
@@ -570,10 +592,15 @@ class PointTopologyDialog(QtWidgets.QDialog, FORM_CLASS):
         if layer is None:
             return
 
-        self._set_busy(True)
+        busy_started = False
         try:
             ensure_core_available()
             config = config_factory()
+            if config is None:
+                return
+
+            self._set_busy(True)
+            busy_started = True
             self._append_log(
                 f"Starting Fix It [{section_label}] ({error_type}) on '{layer.name()}'..."
             )
@@ -626,7 +653,8 @@ class PointTopologyDialog(QtWidgets.QDialog, FORM_CLASS):
             self._append_log(traceback.format_exc().rstrip())
             QtWidgets.QMessageBox.warning(self, f"Fix Failed - {section_label}", str(exc))
         finally:
-            self._set_busy(False)
+            if busy_started:
+                self._set_busy(False)
 
     def _on_scan_duplicates(self) -> None:
         self._execute_scan(
