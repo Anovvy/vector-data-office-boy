@@ -343,7 +343,6 @@ def test_safe_overlay_helpers_recover_from_geos_exceptions(
         geom_b=poly_b,
         grid_sizes=(1e-6, 1e-4),
         empty_b_result=lambda _a: poly_a,
-        failure_result=lambda _a: poly_a,
     )
     assert attempts["count"] == 3
     assert recovered_pair.area == pytest.approx(50.0, abs=1e-4)
@@ -374,3 +373,48 @@ def test_safe_overlay_helpers_recover_from_geos_exceptions(
     gdf.to_file(overlap_shp)
     res = fix_overlaps(overlap_shp, OverlapConfig())
     assert res.remaining_errors == 0
+
+
+def test_safe_overlay_helpers_propagate_exhausted_geos_exceptions(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Verify overlay helpers stay fail-closed on exhausted GEOSException and keep empty checks."""
+    poly_a = box(0.0, 0.0, 10.0, 10.0)
+    poly_b = box(5.0, 0.0, 15.0, 10.0)
+    empty_poly = Polygon()
+
+    # Genuine empty operands preserve exact empty / left semantics
+    assert safe_intersection(poly_a, empty_poly).is_empty
+    diff_unchanged = safe_difference(poly_a, empty_poly)
+    assert diff_unchanged.equals(poly_a)
+
+    # Pairwise overlay must raise GEOSException when all recovery stages are exhausted
+    def always_fail_overlay(_a, _b):
+        raise GEOSException("TopologyException: side location conflict unrecoverable")
+
+    with pytest.raises(GEOSException, match="side location conflict"):
+        geom_backend_mod._run_pairwise_overlay(
+            op_fn=always_fail_overlay,
+            geom_a=poly_a,
+            geom_b=poly_b,
+            grid_sizes=(1e-6, 1e-4),
+            empty_b_result=lambda _a: Polygon(),
+        )
+    with pytest.raises(GEOSException, match="side location conflict"):
+        geom_backend_mod._run_pairwise_overlay(
+            op_fn=always_fail_overlay,
+            geom_a=poly_a,
+            geom_b=poly_b,
+            grid_sizes=(1e-6, 1e-4),
+            empty_b_result=lambda a: a,
+        )
+
+    # Unary union must raise GEOSException rather than returning a partial or skipped union
+    def always_fail_union(_geoms):
+        raise GEOSException("TopologyException: side location conflict in unary_union")
+
+    monkeypatch.setattr(geom_backend_mod.ops, "unary_union", always_fail_union)
+    with pytest.raises(GEOSException, match="unary_union"):
+        safe_unary_union([poly_a, poly_b])
+    with pytest.raises(GEOSException, match="unary_union"):
+        safe_unary_union([poly_a])

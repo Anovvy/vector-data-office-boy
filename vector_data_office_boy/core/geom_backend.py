@@ -606,42 +606,42 @@ def _run_pairwise_overlay(
     geom_b: BaseGeometry,
     grid_sizes: tuple[float, ...],
     empty_b_result: Callable[[BaseGeometry], BaseGeometry],
-    failure_result: Callable[[BaseGeometry], BaseGeometry],
 ) -> BaseGeometry:
     try:
         return op_fn(geom_a, geom_b)
-    except GEOSException:
-        rep_a = _repair_for_overlay(geom_a)
-        rep_b = _repair_for_overlay(geom_b)
-        if rep_a.is_empty:
-            return GeometryCollection()
-        if rep_b.is_empty:
-            return empty_b_result(rep_a)
-        try:
-            return op_fn(rep_a, rep_b)
-        except GEOSException:
-            for grid_size in grid_sizes:
-                qa = _quantize_for_overlay(rep_a, grid_size)
-                qb = _quantize_for_overlay(rep_b, grid_size)
-                if qa.is_empty:
-                    continue
-                if qb.is_empty:
-                    return empty_b_result(qa)
-                try:
-                    return op_fn(qa, qb)
-                except GEOSException:
-                    continue
+    except GEOSException as exc:
+        last_exc: GEOSException = exc
 
-            buf_a = _buffer_zero_if_polygonal(rep_a)
-            buf_b = _buffer_zero_if_polygonal(rep_b)
-            if buf_a.is_empty:
-                return GeometryCollection()
-            if buf_b.is_empty:
-                return empty_b_result(buf_a)
-            try:
-                return op_fn(buf_a, buf_b)
-            except GEOSException:
-                return failure_result(rep_a)
+    rep_a = _repair_for_overlay(geom_a)
+    rep_b = _repair_for_overlay(geom_b)
+    if rep_a.is_empty:
+        return GeometryCollection()
+    if rep_b.is_empty:
+        return empty_b_result(rep_a)
+    try:
+        return op_fn(rep_a, rep_b)
+    except GEOSException as exc:
+        last_exc = exc
+
+    for grid_size in grid_sizes:
+        qa = _quantize_for_overlay(rep_a, grid_size)
+        qb = _quantize_for_overlay(rep_b, grid_size)
+        if qa.is_empty or qb.is_empty:
+            continue
+        try:
+            return op_fn(qa, qb)
+        except GEOSException as exc:
+            last_exc = exc
+
+    buf_a = _buffer_zero_if_polygonal(rep_a)
+    buf_b = _buffer_zero_if_polygonal(rep_b)
+    if not buf_a.is_empty and not buf_b.is_empty:
+        try:
+            return op_fn(buf_a, buf_b)
+        except GEOSException as exc:
+            last_exc = exc
+
+    raise last_exc
 
 
 def safe_intersection(
@@ -658,7 +658,6 @@ def safe_intersection(
         geom_b=geom_b,
         grid_sizes=grid_sizes,
         empty_b_result=lambda _a: GeometryCollection(),
-        failure_result=lambda _a: GeometryCollection(),
     )
 
 
@@ -678,7 +677,6 @@ def safe_difference(
         geom_b=geom_b,
         grid_sizes=grid_sizes,
         empty_b_result=lambda a: a,
-        failure_result=lambda a: a,
     )
 
 
@@ -689,26 +687,35 @@ def _union_pair_with_grid(
 ) -> BaseGeometry:
     try:
         return ops.unary_union([acc, item])
-    except GEOSException:
-        for grid_size in grid_sizes:
-            qa = _quantize_for_overlay(acc, grid_size)
-            qi = _quantize_for_overlay(item, grid_size)
-            if qi.is_empty:
-                return acc
-            if qa.is_empty:
-                return qi
-            try:
-                return ops.unary_union([qa, qi])
-            except GEOSException:
-                continue
-        return acc
+    except GEOSException as exc:
+        last_exc: GEOSException = exc
+
+    for grid_size in grid_sizes:
+        qa = _quantize_for_overlay(acc, grid_size)
+        qi = _quantize_for_overlay(item, grid_size)
+        if qa.is_empty or qi.is_empty:
+            continue
+        try:
+            return ops.unary_union([qa, qi])
+        except GEOSException as exc:
+            last_exc = exc
+
+    buf_a = _buffer_zero_if_polygonal(acc)
+    buf_i = _buffer_zero_if_polygonal(item)
+    if not buf_a.is_empty and not buf_i.is_empty:
+        try:
+            return ops.unary_union([buf_a, buf_i])
+        except GEOSException as exc:
+            last_exc = exc
+
+    raise last_exc
 
 
 def _incremental_unary_union(
     geoms: list[BaseGeometry],
     grid_sizes: tuple[float, ...],
 ) -> BaseGeometry:
-    """Fold geometries sequentially so a single unmergeable shape cannot fail the batch."""
+    """Fold geometries sequentially and raise GEOSException if any pair fails all retries."""
     acc = geoms[0]
     for item in geoms[1:]:
         acc = _union_pair_with_grid(acc, item, grid_sizes)
@@ -725,44 +732,53 @@ def safe_unary_union(
         return GeometryCollection()
     try:
         return ops.unary_union(valid_geoms)
-    except GEOSException:
-        repaired = [
-            rg
-            for g in valid_geoms
-            for rg in (_repair_for_overlay(g),)
-            if not rg.is_empty
-        ]
-        if not repaired:
-            return GeometryCollection()
-        try:
-            return ops.unary_union(repaired)
-        except GEOSException:
-            for grid_size in grid_sizes:
-                quantized = [
-                    qg
-                    for g in repaired
-                    for qg in (_quantize_for_overlay(g, grid_size),)
-                    if not qg.is_empty
-                ]
-                if not quantized:
-                    continue
-                try:
-                    return ops.unary_union(quantized)
-                except GEOSException:
-                    continue
+    except GEOSException as exc:
+        last_exc: GEOSException = exc
 
-            buffered = [
-                bg
-                for g in repaired
-                for bg in (_buffer_zero_if_polygonal(g),)
-                if not bg.is_empty
-            ]
-            if buffered:
-                try:
-                    return ops.unary_union(buffered)
-                except GEOSException:
-                    return _incremental_unary_union(buffered, grid_sizes)
-            return _incremental_unary_union(repaired, grid_sizes)
+    repaired = [
+        rg
+        for g in valid_geoms
+        for rg in (_repair_for_overlay(g),)
+        if not rg.is_empty
+    ]
+    if not repaired:
+        return GeometryCollection()
+    try:
+        return ops.unary_union(repaired)
+    except GEOSException as exc:
+        last_exc = exc
+
+    for grid_size in grid_sizes:
+        quantized = [
+            qg
+            for g in repaired
+            for qg in (_quantize_for_overlay(g, grid_size),)
+            if not qg.is_empty
+        ]
+        if len(quantized) != len(repaired):
+            continue
+        try:
+            return ops.unary_union(quantized)
+        except GEOSException as exc:
+            last_exc = exc
+
+    buffered = [
+        bg
+        for g in repaired
+        for bg in (_buffer_zero_if_polygonal(g),)
+        if not bg.is_empty
+    ]
+    if len(buffered) == len(repaired):
+        try:
+            return ops.unary_union(buffered)
+        except GEOSException as exc:
+            last_exc = exc
+        if len(buffered) >= 2:
+            return _incremental_unary_union(buffered, grid_sizes)
+
+    if len(repaired) >= 2:
+        return _incremental_unary_union(repaired, grid_sizes)
+    raise last_exc
 
 
 def polsby_popper(area_m2: float, perim_m: float) -> float:
