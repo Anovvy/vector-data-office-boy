@@ -1,0 +1,809 @@
+<!-- harness-template-version: 2.0.0 -->
+<!DOCTYPE html>
+<html lang="en" data-theme="auto">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>{{PROJECT_NAME_HTML}} — Changelog</title>
+  <style>
+    :root {
+      --bg: #ffffff;
+      --bg-elevated: #f8fafc;
+      --bg-card: #ffffff;
+      --text: #0f172a;
+      --text-muted: #475569;
+      --border: #e2e8f0;
+      --accent: #2563eb;
+      --accent-soft: rgba(37, 99, 235, 0.1);
+      --warn: #b45309;
+      --warn-bg: rgba(245, 158, 11, 0.12);
+      --latest-bg: #0f172a;
+      --latest-text: #ffffff;
+      --shadow: 0 1px 3px rgba(15, 23, 42, 0.06);
+      --radius: 12px;
+      --font-sans: ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      --font-mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+    }
+
+    @media (prefers-color-scheme: dark) {
+      :root[data-theme="auto"] {
+        --bg: #0b0f17;
+        --bg-elevated: #111827;
+        --bg-card: #111827;
+        --text: #f1f5f9;
+        --text-muted: #94a3b8;
+        --border: #1e293b;
+        --accent: #60a5fa;
+        --accent-soft: rgba(96, 165, 250, 0.14);
+        --warn: #fbbf24;
+        --warn-bg: rgba(251, 191, 36, 0.12);
+        --latest-bg: #e2e8f0;
+        --latest-text: #0b0f17;
+        --shadow: 0 1px 4px rgba(0, 0, 0, 0.35);
+      }
+    }
+
+    :root[data-theme="dark"] {
+      --bg: #0b0f17;
+      --bg-elevated: #111827;
+      --bg-card: #111827;
+      --text: #f1f5f9;
+      --text-muted: #94a3b8;
+      --border: #1e293b;
+      --accent: #60a5fa;
+      --accent-soft: rgba(96, 165, 250, 0.14);
+      --warn: #fbbf24;
+      --warn-bg: rgba(251, 191, 36, 0.12);
+      --latest-bg: #e2e8f0;
+      --latest-text: #0b0f17;
+      --shadow: 0 1px 4px rgba(0, 0, 0, 0.35);
+    }
+
+    * { box-sizing: border-box; }
+    html { scroll-behavior: smooth; }
+    @media (prefers-reduced-motion: reduce) {
+      html { scroll-behavior: auto; }
+      *, *::before, *::after { transition-duration: 0.01ms !important; animation-duration: 0.01ms !important; }
+    }
+
+    body {
+      margin: 0;
+      font-family: var(--font-sans);
+      background: var(--bg);
+      color: var(--text);
+      line-height: 1.6;
+      -webkit-font-smoothing: antialiased;
+    }
+
+    .topbar {
+      position: sticky;
+      top: 0;
+      z-index: 20;
+      background: var(--bg);
+      border-bottom: 1px solid var(--border);
+      backdrop-filter: blur(8px);
+    }
+
+    .topbar-inner {
+      max-width: 1120px;
+      margin: 0 auto;
+      padding: 14px 20px;
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+    }
+
+    .brand {
+      display: flex;
+      align-items: baseline;
+      gap: 10px;
+      font-size: 1.125rem;
+      font-weight: 700;
+      letter-spacing: -0.01em;
+    }
+
+    .brand-sub {
+      font-weight: 500;
+      color: var(--text-muted);
+      font-size: 0.95rem;
+    }
+
+    .actions {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 8px;
+    }
+
+    .btn, .select-theme {
+      appearance: none;
+      border: 1px solid var(--border);
+      background: var(--bg-elevated);
+      color: var(--text);
+      border-radius: 8px;
+      padding: 6px 11px;
+      font-size: 0.85rem;
+      font-weight: 500;
+      cursor: pointer;
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      font-family: inherit;
+    }
+
+    .btn:hover, .select-theme:hover {
+      border-color: var(--accent);
+    }
+
+    .btn:focus-visible, .select-theme:focus-visible, a:focus-visible, summary:focus-visible {
+      outline: 2px solid var(--accent);
+      outline-offset: 2px;
+    }
+
+    .kbd {
+      font-family: var(--font-mono);
+      font-size: 0.75rem;
+      padding: 1px 5px;
+      border: 1px solid var(--border);
+      border-radius: 5px;
+      color: var(--text-muted);
+    }
+
+    .tabs-bar {
+      max-width: 1120px;
+      margin: 0 auto;
+      padding: 0 20px 10px;
+      display: flex;
+      gap: 8px;
+      flex-wrap: wrap;
+    }
+
+    .tabs-bar[hidden] { display: none; }
+
+    .tab-btn {
+      border: 1px solid var(--border);
+      background: transparent;
+      color: var(--text-muted);
+      border-radius: 999px;
+      padding: 5px 14px;
+      font-size: 0.85rem;
+      font-weight: 600;
+      cursor: pointer;
+    }
+
+    .tab-btn[aria-selected="true"] {
+      background: var(--accent-soft);
+      color: var(--accent);
+      border-color: var(--accent);
+    }
+
+    .layout {
+      max-width: 1120px;
+      margin: 0 auto;
+      padding: 28px 20px 64px;
+      display: grid;
+      grid-template-columns: minmax(0, 1fr) 220px;
+      gap: 36px;
+      align-items: start;
+    }
+
+    @media (max-width: 860px) {
+      .layout { grid-template-columns: 1fr; }
+      .sidebar { position: static !important; order: -1; border-bottom: 1px solid var(--border); padding-bottom: 16px; }
+    }
+
+    .feed-controls {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      margin-bottom: 18px;
+      gap: 12px;
+    }
+
+    .feed-count {
+      font-size: 0.875rem;
+      color: var(--text-muted);
+    }
+
+    .release-card {
+      background: var(--bg-card);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      padding: 24px;
+      margin-bottom: 22px;
+      box-shadow: var(--shadow);
+      scroll-margin-top: 90px;
+    }
+
+    .release-meta {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 10px;
+      margin-bottom: 10px;
+    }
+
+    .version-pill {
+      font-family: var(--font-mono);
+      font-size: 0.82rem;
+      font-weight: 600;
+      padding: 3px 10px;
+      border-radius: 999px;
+      background: var(--accent-soft);
+      color: var(--accent);
+    }
+
+    .latest-badge {
+      font-size: 0.75rem;
+      font-weight: 700;
+      text-transform: uppercase;
+      letter-spacing: 0.04em;
+      padding: 3px 9px;
+      border-radius: 999px;
+      background: var(--latest-bg);
+      color: var(--latest-text);
+    }
+
+    .release-date {
+      font-size: 0.85rem;
+      color: var(--text-muted);
+    }
+
+    .release-headline {
+      margin: 4px 0 8px;
+      font-size: 1.3rem;
+      line-height: 1.35;
+      letter-spacing: -0.015em;
+    }
+
+    .release-summary {
+      margin: 0 0 16px;
+      color: var(--text-muted);
+      font-size: 0.95rem;
+    }
+
+    details.section-box {
+      border-top: 1px solid var(--border);
+      padding: 10px 0;
+    }
+
+    details.section-box:last-child {
+      padding-bottom: 0;
+    }
+
+    details.section-box summary {
+      cursor: pointer;
+      font-weight: 600;
+      font-size: 0.92rem;
+      list-style: none;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 4px 0;
+    }
+
+    details.section-box summary::-webkit-details-marker { display: none; }
+
+    details.section-box.is-breaking summary {
+      color: var(--warn);
+      background: var(--warn-bg);
+      padding: 6px 10px;
+      border-radius: 8px;
+    }
+
+    .section-count {
+      font-family: var(--font-mono);
+      font-size: 0.78rem;
+      color: var(--text-muted);
+    }
+
+    .item-list {
+      margin: 8px 0 4px 18px;
+      padding: 0;
+    }
+
+    .item-list li {
+      margin-bottom: 6px;
+      font-size: 0.92rem;
+    }
+
+    .sidebar {
+      position: sticky;
+      top: 86px;
+    }
+
+    .sidebar-title {
+      font-size: 0.78rem;
+      font-weight: 700;
+      text-transform: uppercase;
+      letter-spacing: 0.06em;
+      color: var(--text-muted);
+      margin: 0 0 10px;
+    }
+
+    .toc-list {
+      list-style: none;
+      margin: 0;
+      padding: 0;
+      border-left: 1px solid var(--border);
+    }
+
+    .toc-link {
+      display: block;
+      padding: 5px 12px;
+      font-size: 0.84rem;
+      font-family: var(--font-mono);
+      color: var(--text-muted);
+      text-decoration: none;
+      border-left: 2px solid transparent;
+      margin-left: -1px;
+    }
+
+    .toc-link:hover, .toc-link.active {
+      color: var(--accent);
+      border-left-color: var(--accent);
+    }
+
+    dialog.modal {
+      border: 1px solid var(--border);
+      border-radius: 14px;
+      background: var(--bg-card);
+      color: var(--text);
+      width: min(680px, 92vw);
+      max-height: 82vh;
+      padding: 0;
+      box-shadow: 0 20px 50px rgba(0, 0, 0, 0.35);
+    }
+
+    dialog.modal::backdrop {
+      background: rgba(15, 23, 42, 0.55);
+      backdrop-filter: blur(2px);
+    }
+
+    .modal-head {
+      padding: 14px 16px;
+      border-bottom: 1px solid var(--border);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+    }
+
+    .search-input {
+      width: 100%;
+      border: none;
+      background: transparent;
+      color: var(--text);
+      font-size: 0.98rem;
+      font-family: inherit;
+      outline: none;
+    }
+
+    .modal-body {
+      padding: 12px 16px 16px;
+      overflow-y: auto;
+      max-height: 62vh;
+    }
+
+    .search-result {
+      display: block;
+      width: 100%;
+      text-align: left;
+      background: transparent;
+      border: 1px solid transparent;
+      border-radius: 8px;
+      padding: 10px 12px;
+      color: var(--text);
+      cursor: pointer;
+      font-family: inherit;
+      margin-bottom: 6px;
+    }
+
+    .search-result[aria-selected="true"], .search-result:hover {
+      background: var(--accent-soft);
+      border-color: var(--accent);
+    }
+
+    .raw-pre {
+      margin: 0;
+      white-space: pre-wrap;
+      word-break: break-word;
+      font-family: var(--font-mono);
+      font-size: 0.82rem;
+      background: var(--bg-elevated);
+      padding: 14px;
+      border-radius: 8px;
+      border: 1px solid var(--border);
+    }
+
+    .toast {
+      position: fixed;
+      bottom: 20px;
+      right: 20px;
+      background: var(--latest-bg);
+      color: var(--latest-text);
+      padding: 9px 14px;
+      border-radius: 8px;
+      font-size: 0.85rem;
+      font-weight: 600;
+      opacity: 0;
+      pointer-events: none;
+      transition: opacity 0.2s ease;
+      z-index: 50;
+    }
+
+    .toast.visible { opacity: 1; }
+  </style>
+</head>
+<body>
+  <header class="topbar">
+    <div class="topbar-inner">
+      <div class="brand">
+        <span id="projectTitle">{{PROJECT_NAME_HTML}}</span>
+        <span class="brand-sub">Changelog</span>
+      </div>
+      <div class="actions">
+        <button type="button" class="btn" id="openSearchBtn" aria-label="Search changelog">
+          Search <span class="kbd">Ctrl+K</span>
+        </button>
+        <button type="button" class="btn" id="copyMdBtn">Copy Markdown</button>
+        <button type="button" class="btn" id="viewMdBtn">View Markdown</button>
+        <select class="select-theme" id="themeSelect" aria-label="Theme switcher">
+          <option value="auto">Theme: Auto</option>
+          <option value="dark">Theme: Dark</option>
+          <option value="light">Theme: Light</option>
+        </select>
+      </div>
+    </div>
+    <nav class="tabs-bar" id="surfaceTabs" aria-label="Product surfaces" hidden></nav>
+  </header>
+
+  <main class="layout">
+    <section aria-label="Release feed">
+      <div class="feed-controls">
+        <span class="feed-count" id="feedCount"></span>
+        <button type="button" class="btn" id="toggleExpandBtn">Expand all</button>
+      </div>
+      <div id="releaseFeed"></div>
+    </section>
+
+    <aside class="sidebar" aria-label="On this page">
+      <h2 class="sidebar-title">On this page</h2>
+      <ul class="toc-list" id="tocList"></ul>
+    </aside>
+  </main>
+
+  <dialog class="modal" id="searchDialog" aria-label="Quick search">
+    <div class="modal-head">
+      <input type="search" class="search-input" id="searchInput" placeholder="Search versions, headlines, features, or fixes..." />
+      <button type="button" class="btn" id="closeSearchBtn">Esc</button>
+    </div>
+    <div class="modal-body" id="searchResults" role="listbox"></div>
+  </dialog>
+
+  <dialog class="modal" id="markdownDialog" aria-label="Raw Markdown">
+    <div class="modal-head">
+      <strong>Raw Release Markdown</strong>
+      <button type="button" class="btn" id="closeMdBtn">Close</button>
+    </div>
+    <div class="modal-body">
+      <pre class="raw-pre" id="rawMarkdownPre"></pre>
+    </div>
+  </dialog>
+
+  <div class="toast" id="toast" role="status" aria-live="polite"></div>
+
+  <script id="changelog-data" type="application/json">{{CHANGELOG_JSON_SCRIPT}}</script>
+  <script>
+    (function () {
+      const dataEl = document.getElementById("changelog-data");
+      const DATA = JSON.parse(dataEl.textContent || "{}");
+      const surfaces = Array.isArray(DATA.surfaces) && DATA.surfaces.length ? DATA.surfaces : ["app"];
+      const allReleases = Array.isArray(DATA.releases) ? DATA.releases : [];
+
+      const params = new URLSearchParams(window.location.search);
+      let activeSurface = surfaces.includes(params.get("tab")) ? params.get("tab") : surfaces[0];
+      let allExpanded = true;
+      let searchIndex = 0;
+
+      const themeSelect = document.getElementById("themeSelect");
+      const savedTheme = localStorage.getItem("agy-changelog-theme") || "auto";
+      document.documentElement.setAttribute("data-theme", savedTheme);
+      themeSelect.value = savedTheme;
+      themeSelect.addEventListener("change", () => {
+        const val = themeSelect.value;
+        document.documentElement.setAttribute("data-theme", val);
+        localStorage.setItem("agy-changelog-theme", val);
+      });
+
+      function showToast(msg) {
+        const toast = document.getElementById("toast");
+        toast.textContent = msg;
+        toast.classList.add("visible");
+        window.setTimeout(() => toast.classList.remove("visible"), 2000);
+      }
+
+      function formatDate(isoDate) {
+        if (!isoDate) return "";
+        const parsed = new Date(isoDate + "T00:00:00Z");
+        if (Number.isNaN(parsed.getTime())) return isoDate;
+        return parsed.toLocaleDateString("en-US", { year: "numeric", month: "long", day: "numeric", timeZone: "UTC" });
+      }
+
+      function getFilteredReleases() {
+        return allReleases.filter((r) => (r.surface || "app") === activeSurface);
+      }
+
+      function renderTabs() {
+        const bar = document.getElementById("surfaceTabs");
+        bar.replaceChildren();
+        if (surfaces.length <= 1) {
+          bar.hidden = true;
+          return;
+        }
+        bar.hidden = false;
+        surfaces.forEach((surface) => {
+          const btn = document.createElement("button");
+          btn.type = "button";
+          btn.className = "tab-btn";
+          btn.textContent = surface;
+          btn.setAttribute("aria-selected", surface === activeSurface ? "true" : "false");
+          btn.addEventListener("click", () => {
+            activeSurface = surface;
+            const url = new URL(window.location.href);
+            url.searchParams.set("tab", surface);
+            window.history.replaceState(null, "", url.toString());
+            renderTabs();
+            renderFeed();
+          });
+          bar.appendChild(btn);
+        });
+      }
+
+      function renderFeed() {
+        const feed = document.getElementById("releaseFeed");
+        const toc = document.getElementById("tocList");
+        const countEl = document.getElementById("feedCount");
+        const releases = getFilteredReleases();
+
+        feed.replaceChildren();
+        toc.replaceChildren();
+        countEl.textContent = releases.length + (releases.length === 1 ? " release" : " releases");
+
+        if (!releases.length) {
+          const empty = document.createElement("p");
+          empty.textContent = "No releases recorded for this surface yet.";
+          feed.appendChild(empty);
+          return;
+        }
+
+        releases.forEach((rel, idx) => {
+          const anchorId = "release-" + (rel.surface || "app") + "-" + rel.version.replace(/[^a-zA-Z0-9._-]/g, "");
+          const card = document.createElement("article");
+          card.className = "release-card";
+          card.id = anchorId;
+
+          const meta = document.createElement("div");
+          meta.className = "release-meta";
+
+          const pill = document.createElement("span");
+          pill.className = "version-pill";
+          pill.textContent = rel.version;
+          meta.appendChild(pill);
+
+          if (rel.isLatest) {
+            const latest = document.createElement("span");
+            latest.className = "latest-badge";
+            latest.textContent = "Latest";
+            meta.appendChild(latest);
+          }
+
+          if (rel.date) {
+            const dt = document.createElement("span");
+            dt.className = "release-date";
+            dt.textContent = formatDate(rel.date);
+            meta.appendChild(dt);
+          }
+          card.appendChild(meta);
+
+          const h3 = document.createElement("h3");
+          h3.className = "release-headline";
+          h3.textContent = rel.headline || ("Release " + rel.version);
+          card.appendChild(h3);
+
+          const summary = document.createElement("p");
+          summary.className = "release-summary";
+          summary.textContent = rel.summary || "";
+          card.appendChild(summary);
+
+          (rel.sections || []).forEach((sec) => {
+            if (!sec.items || !sec.items.length) return;
+            const details = document.createElement("details");
+            details.className = "section-box" + (sec.type === "Breaking Changes" ? " is-breaking" : "");
+            details.open = allExpanded;
+
+            const sum = document.createElement("summary");
+            const labelSpan = document.createElement("span");
+            labelSpan.textContent = sec.type;
+            const cntSpan = document.createElement("span");
+            cntSpan.className = "section-count";
+            cntSpan.textContent = "(" + sec.count + ")";
+            sum.appendChild(labelSpan);
+            sum.appendChild(cntSpan);
+            details.appendChild(sum);
+
+            const ul = document.createElement("ul");
+            ul.className = "item-list";
+            sec.items.forEach((itemText) => {
+              const li = document.createElement("li");
+              li.textContent = itemText;
+              ul.appendChild(li);
+            });
+            details.appendChild(ul);
+            card.appendChild(details);
+          });
+
+          feed.appendChild(card);
+
+          const li = document.createElement("li");
+          const a = document.createElement("a");
+          a.className = "toc-link" + (idx === 0 ? " active" : "");
+          a.href = "#" + anchorId;
+          a.textContent = rel.version;
+          a.dataset.target = anchorId;
+          li.appendChild(a);
+          toc.appendChild(li);
+        });
+
+        updateExpandButtonLabel();
+        observeScrollSpy();
+      }
+
+      function updateExpandButtonLabel() {
+        document.getElementById("toggleExpandBtn").textContent = allExpanded ? "Collapse all" : "Expand all";
+      }
+
+      document.getElementById("toggleExpandBtn").addEventListener("click", () => {
+        allExpanded = !allExpanded;
+        document.querySelectorAll("#releaseFeed details.section-box").forEach((d) => {
+          d.open = allExpanded;
+        });
+        updateExpandButtonLabel();
+      });
+
+      function getCombinedMarkdown() {
+        return getFilteredReleases().map((r) => r.rawMarkdown || ("## " + r.version)).join("\n\n");
+      }
+
+      document.getElementById("copyMdBtn").addEventListener("click", async () => {
+        const md = getCombinedMarkdown();
+        try {
+          await navigator.clipboard.writeText(md);
+          showToast("Copied Markdown to clipboard");
+        } catch (_err) {
+          showToast("Clipboard unavailable — use View Markdown");
+        }
+      });
+
+      const mdDialog = document.getElementById("markdownDialog");
+      document.getElementById("viewMdBtn").addEventListener("click", () => {
+        document.getElementById("rawMarkdownPre").textContent = getCombinedMarkdown();
+        mdDialog.showModal();
+      });
+      document.getElementById("closeMdBtn").addEventListener("click", () => mdDialog.close());
+
+      const searchDialog = document.getElementById("searchDialog");
+      const searchInput = document.getElementById("searchInput");
+      const searchResults = document.getElementById("searchResults");
+
+      function openSearch() {
+        searchInput.value = "";
+        searchIndex = 0;
+        renderSearchResults("");
+        searchDialog.showModal();
+        searchInput.focus();
+      }
+
+      function renderSearchResults(query) {
+        const q = query.trim().toLowerCase();
+        const matches = getFilteredReleases().filter((rel) => {
+          if (!q) return true;
+          const haystack = [
+            rel.version,
+            rel.headline,
+            rel.summary,
+            ...(rel.sections || []).flatMap((s) => s.items || [])
+          ].join(" ").toLowerCase();
+          return haystack.includes(q);
+        });
+
+        searchResults.replaceChildren();
+        if (!matches.length) {
+          const p = document.createElement("p");
+          p.textContent = "No matching releases found.";
+          searchResults.appendChild(p);
+          return;
+        }
+
+        if (searchIndex >= matches.length) searchIndex = 0;
+        matches.forEach((rel, idx) => {
+          const btn = document.createElement("button");
+          btn.type = "button";
+          btn.className = "search-result";
+          btn.setAttribute("role", "option");
+          btn.setAttribute("aria-selected", idx === searchIndex ? "true" : "false");
+
+          const title = document.createElement("div");
+          title.style.fontWeight = "600";
+          title.textContent = rel.version + " — " + (rel.headline || "");
+          const sub = document.createElement("div");
+          sub.style.fontSize = "0.82rem";
+          sub.style.color = "var(--text-muted)";
+          sub.textContent = rel.summary || "";
+
+          btn.appendChild(title);
+          btn.appendChild(sub);
+          btn.addEventListener("click", () => {
+            const anchorId = "release-" + (rel.surface || "app") + "-" + rel.version.replace(/[^a-zA-Z0-9._-]/g, "");
+            searchDialog.close();
+            const target = document.getElementById(anchorId);
+            if (target) target.scrollIntoView({ behavior: "smooth" });
+          });
+          searchResults.appendChild(btn);
+        });
+      }
+
+      searchInput.addEventListener("input", () => {
+        searchIndex = 0;
+        renderSearchResults(searchInput.value);
+      });
+
+      searchInput.addEventListener("keydown", (e) => {
+        const items = Array.from(searchResults.querySelectorAll(".search-result"));
+        if (!items.length) return;
+        if (e.key === "ArrowDown") {
+          e.preventDefault();
+          searchIndex = (searchIndex + 1) % items.length;
+          items.forEach((el, i) => el.setAttribute("aria-selected", i === searchIndex ? "true" : "false"));
+        } else if (e.key === "ArrowUp") {
+          e.preventDefault();
+          searchIndex = (searchIndex - 1 + items.length) % items.length;
+          items.forEach((el, i) => el.setAttribute("aria-selected", i === searchIndex ? "true" : "false"));
+        } else if (e.key === "Enter") {
+          e.preventDefault();
+          items[searchIndex].click();
+        }
+      });
+
+      document.getElementById("openSearchBtn").addEventListener("click", openSearch);
+      document.getElementById("closeSearchBtn").addEventListener("click", () => searchDialog.close());
+      document.addEventListener("keydown", (e) => {
+        if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "k") {
+          e.preventDefault();
+          if (searchDialog.open) searchDialog.close();
+          else openSearch();
+        }
+      });
+
+      function observeScrollSpy() {
+        const links = Array.from(document.querySelectorAll("#tocList .toc-link"));
+        if (!("IntersectionObserver" in window) || !links.length) return;
+        const observer = new IntersectionObserver((entries) => {
+          entries.forEach((entry) => {
+            if (entry.isIntersecting) {
+              const id = entry.target.id;
+              links.forEach((l) => l.classList.toggle("active", l.dataset.target === id));
+            }
+          });
+        }, { rootMargin: "-20% 0px -65% 0px" });
+        document.querySelectorAll("#releaseFeed .release-card").forEach((card) => observer.observe(card));
+      }
+
+      renderTabs();
+      renderFeed();
+    })();
+  </script>
+</body>
+</html>

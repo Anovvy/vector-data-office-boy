@@ -6,6 +6,8 @@ import hashlib
 import json
 import py_compile
 import re
+import subprocess
+import sys
 import zipfile
 from pathlib import Path
 
@@ -71,9 +73,13 @@ def _sha256(path: Path) -> str:
 
 
 def test_required_governance_files_exist_and_have_no_emojis() -> None:
-    """Verify required governance and documentation files exist and contain zero emojis."""
+    """Verify required governance, sub-agent, and doc files exist and contain zero emojis."""
     required_files = [
-        REPO_ROOT / "AGENT.md",
+        REPO_ROOT / "AGENTS.md",
+        REPO_ROOT / ".agents" / "agents" / "core-topology-engineer.md",
+        REPO_ROOT / ".agents" / "agents" / "qgis-ui-processing-engineer.md",
+        REPO_ROOT / ".agents" / "agents" / "qa-devops-engineer.md",
+        REPO_ROOT / ".github" / "templates" / "changelog_preview.html.tmpl",
         REPO_ROOT / "README.md",
         REPO_ROOT / "CHANGELOG.md",
         REPO_ROOT / "LICENSE",
@@ -86,6 +92,10 @@ def test_required_governance_files_exist_and_have_no_emojis() -> None:
         text = file_path.read_text(encoding="utf-8")
         assert len(text.strip()) > 0, f"Required file is empty: {file_path.name}"
         assert not EMOJI_PATTERN.search(text), f"Emoji detected in {file_path.name}"
+        if file_path.name == "AGENTS.md" or ".agents" in file_path.parts:
+            assert "harness-template-version: 2.0.0" in text, (
+                f"Missing harness-template-version: 2.0.0 in {file_path.name}"
+            )
 
 
 def test_version_consistency_across_repo_manifests() -> None:
@@ -132,6 +142,7 @@ def test_benchmark_shapefile_loads_cleanly_and_is_unmodified() -> None:
         "scripts/package_plugin.py",
         "scripts/install_to_local_qgis.py",
         "scripts/agy_auto_maintainer.py",
+        ".github/scripts/changelog_builder.py",
     ],
 )
 def test_scripts_compile_cleanly_and_have_no_emojis(script_rel_path: str) -> None:
@@ -205,3 +216,38 @@ def test_auto_maintainer_helpers(tmp_path: Path) -> None:
     assert summary["total_vulns"] == 1
     assert len(summary["vulnerable_packages"]) == 1
     assert summary["vulnerable_packages"][0]["name"] == "requests"
+
+
+def test_changelog_builder_generates_json_and_html_preview(tmp_path: Path) -> None:
+    """Verify changelog_builder creates changelog.json and standalone index.html cleanly."""
+    out_json = tmp_path / "changelog" / "changelog.json"
+    out_html = tmp_path / "changelog" / "index.html"
+    subprocess.run(  # noqa: S603
+        [
+            sys.executable,
+            str(REPO_ROOT / ".github" / "scripts" / "changelog_builder.py"),
+            "--input",
+            str(REPO_ROOT / "CHANGELOG.md"),
+            "--template",
+            str(REPO_ROOT / ".github" / "templates" / "changelog_preview.html.tmpl"),
+            "--out-json",
+            str(out_json),
+            "--out-html",
+            str(out_html),
+            "--project-name",
+            "Vector Data Office Boy",
+        ],
+        check=True,
+    )
+
+    assert out_json.is_file()
+    assert out_html.is_file()
+    payload = json.loads(out_json.read_text(encoding="utf-8"))
+    versions = {rel["version"] for rel in payload.get("releases", [])}
+    assert "v1.1.1" in versions
+    assert "v1.1.0" in versions
+
+    html_text = out_html.read_text(encoding="utf-8")
+    assert "Vector Data Office Boy" in html_text
+    assert 'id="changelog-data"' in html_text
+    assert "{{CHANGELOG_JSON_SCRIPT}}" not in html_text

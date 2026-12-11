@@ -70,4 +70,4 @@ jobs:
             --changed-files changed_files.txt \
             --diff-file pr_diff.txt \
             --test-log pytest_summary.log \
-            --agent-md AGENT.md
+            --agent-md AGENTS.md

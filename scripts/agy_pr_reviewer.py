@@ -43,7 +43,7 @@ def _build_system_instruction(agent_md_text: str) -> str:
         "You are a Senior QA and GIS Software Engineer reviewing a Pull Request "
         "for the QGIS plugin repository 'Vector Data Office Boy'.\n\n"
         "You must audit the Pull Request strictly against the repository governance "
-        "charter (AGENT.md) and GIS software engineering best practices:\n"
+        "charter (AGENTS.md) and GIS software engineering best practices:\n"
         "1. Language & Zero-Emoji Policy: Verify all files in the repository are 100% "
         "English and contain zero emojis.\n"
         "2. Scope & Role Charter: Check that tests do not mutate data_test/demo_data_polygon.shp, "
@@ -53,7 +53,7 @@ def _build_system_instruction(agent_md_text: str) -> str:
         "CRS handling, or invalid/degenerate geometry assumptions (None, empty, GeometryCollection).\n"
         "4. Verdict Rule: Set verdict to 'REQUEST_CHANGES' if any critical policy violation, test "
         "failure, security issue, or geometry edge-case bug is found. Otherwise set 'APPROVE'.\n\n"
-        "--- AGENT.MD CHARTER ---\n"
+        "--- AGENTS.MD CHARTER ---\n"
         f"{agent_md_text}"
     )
 
@@ -188,7 +188,7 @@ def _format_comment_markdown(
         "",
         f"- **Review Engine:** `{engine_label}`",
         f"- **Reviewed Commit:** `{commit_sha[:7]}`",
-        f"- **AGENT.md Compliance:** `{compliance_label}`",
+        f"- **AGENTS.md Compliance:** `{compliance_label}`",
         "",
         "### Summary",
         report.summary,
@@ -253,8 +253,8 @@ def main() -> int:
     parser.add_argument(
         "--agent-md",
         type=Path,
-        default=Path("AGENT.md"),
-        help="Path to AGENT.md governance charter.",
+        default=Path("AGENTS.md"),
+        help="Path to AGENTS.md governance charter.",
     )
     args = parser.parse_args()
 

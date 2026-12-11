@@ -64,7 +64,7 @@ jobs:
             --metadata-txt vector_data_office_boy/metadata.txt \
             --requirements-file requirements-dev.txt \
             --pytest-log pytest_maintenance.log \
-            --agent-md AGENT.md \
+            --agent-md AGENTS.md \
             --qgis-latest-tag "${{ steps.qgis_release.outputs.tag }}" \
             --output-json maintenance_report.json \
             --output-md "${{ runner.temp }}/maintenance_report.md"

@@ -1,3 +1,5 @@
+# harness-template-version: 2.0.0
+# SECURITY: Workflows running untrusted PR code must use `pull_request` (never `pull_request_target`).
 name: CI Pipeline
 
 on:
@@ -8,9 +10,16 @@ on:
     branches:
       - main
 
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
 jobs:
   lint-sast-and-tests:
-    name: Lint, Bandit SAST, and Pytest
+    name: Lint, Bandit SAST, Tests & Packaging
     runs-on: ubuntu-latest
 
     steps:
@@ -38,6 +47,9 @@ jobs:
           if [ -d "vector_data_office_boy" ]; then
             targets+=("vector_data_office_boy")
           fi
+          if [ -d ".github/scripts" ]; then
+            targets+=(".github/scripts")
+          fi
           bandit -c pyproject.toml -r "${targets[@]}"
 
       - name: Run Pytest suite
@@ -45,9 +57,44 @@ jobs:
 
       - name: Validate QGIS plugin archive when package exists
         if: ${{ hashFiles('vector_data_office_boy/metadata.txt', 'scripts/package_plugin.py') != '' }}
+        run: python scripts/package_plugin.py --validate
+
+      - name: Build Standalone HTML Changelog Preview (Verification)
+        if: ${{ hashFiles('.github/scripts/changelog_builder.py', '.github/templates/changelog_preview.html.tmpl', 'CHANGELOG.md') != '' }}
         run: |
-          if [ -f "vector_data_office_boy/metadata.txt" ] && [ -f "scripts/package_plugin.py" ]; then
-            python scripts/package_plugin.py --validate
+          python .github/scripts/changelog_builder.py \
+            --input CHANGELOG.md \
+            --template .github/templates/changelog_preview.html.tmpl \
+            --out-json dist/changelog/changelog.json \
+            --out-html dist/changelog/index.html \
+            --project-name "Vector Data Office Boy"
+
+  security-scans:
+    name: Secret & Vulnerability Scans (Gitleaks, Trivy)
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout full history for secret scan
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Secret Scan (Gitleaks OSS binary)
+        run: |
+          GITLEAKS_VER="8.21.2"
+          curl -sSL "https://github.com/gitleaks/gitleaks/releases/download/v${GITLEAKS_VER}/gitleaks_${GITLEAKS_VER}_linux_x64.tar.gz" -o /tmp/gitleaks.tar.gz
+          tar -xzf /tmp/gitleaks.tar.gz -C /tmp gitleaks
+          if [ "${{ github.event_name }}" = "pull_request" ]; then
+            /tmp/gitleaks git --no-banner --redact --log-opts="${{ github.event.pull_request.base.sha }}..${{ github.event.pull_request.head.sha }}"
           else
-            echo "Skipping plugin archive validation until plugin package and packager exist."
+            /tmp/gitleaks git --no-banner --redact --log-opts="-n 5 HEAD"
           fi
+
+      - name: Dependency & Repo Vulnerability Scan (Trivy FS)
+        uses: aquasecurity/trivy-action@0.28.0
+        with:
+          scan-type: fs
+          scan-ref: .
+          severity: HIGH,CRITICAL
+          ignore-unfixed: true
+          exit-code: "1"
