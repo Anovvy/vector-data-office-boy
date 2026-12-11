@@ -761,9 +761,10 @@ def fix_line_overlaps(
             i, j, working, loaded, cfg.fix_rule
         )
         updated = extract_linear(safe_difference(working[loser_idx], working[winner_idx]))
-        working[loser_idx] = updated
-        modified_flags[loser_idx] = True
-        fixed_count += 1
+        if not updated.equals_exact(working[loser_idx], 1e-12):
+            working[loser_idx] = updated
+            modified_flags[loser_idx] = True
+            fixed_count += 1
 
     new_features_metric: list[tuple[BaseGeometry, dict[str, Any]]] = []
     for idx, geom_m in enumerate(working):

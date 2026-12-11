@@ -9,7 +9,7 @@ import geopandas as gpd
 import pytest
 from shapely import ops
 from shapely.errors import GEOSException
-from shapely.geometry import LineString, Polygon, box
+from shapely.geometry import LineString, MultiLineString, Polygon, box
 
 import vector_data_office_boy.core.geom_backend as geom_backend_mod
 from tests.conftest import BENCHMARK_SHP, compute_sha256, temp_vector_data_test_shp
@@ -342,7 +342,6 @@ def test_safe_overlay_helpers_recover_from_geos_exceptions(
         geom_a=poly_a,
         geom_b=poly_b,
         grid_sizes=(1e-6, 1e-4),
-        empty_b_result=lambda _a: poly_a,
     )
     assert attempts["count"] == 3
     assert recovered_pair.area == pytest.approx(50.0, abs=1e-4)
@@ -398,15 +397,6 @@ def test_safe_overlay_helpers_propagate_exhausted_geos_exceptions(
             geom_a=poly_a,
             geom_b=poly_b,
             grid_sizes=(1e-6, 1e-4),
-            empty_b_result=lambda _a: Polygon(),
-        )
-    with pytest.raises(GEOSException, match="side location conflict"):
-        geom_backend_mod._run_pairwise_overlay(
-            op_fn=always_fail_overlay,
-            geom_a=poly_a,
-            geom_b=poly_b,
-            grid_sizes=(1e-6, 1e-4),
-            empty_b_result=lambda a: a,
         )
 
     # Unary union must raise GEOSException rather than returning a partial or skipped union
@@ -418,3 +408,134 @@ def test_safe_overlay_helpers_propagate_exhausted_geos_exceptions(
         safe_unary_union([poly_a, poly_b])
     with pytest.raises(GEOSException, match="unary_union"):
         safe_unary_union([poly_a])
+
+
+def test_component_preservation_repair_rejection_and_bounded_balanced_union(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Verify multipart survival, repair-emptiness rejection, 3-input failure, and balanced cap."""
+    # 1. Multipart component collapse guard: 4e-7 segment collapses at 1e-6 but survives at 1e-8
+    short_seg = LineString([(0.0, 0.0), (4e-7, 0.0)])
+    long_seg = LineString([(1.0, 0.0), (2.0, 0.0)])
+    multi_line = MultiLineString([short_seg, long_seg])
+
+    assert geom_backend_mod._quantize_preserving_components(multi_line, 1e-6) is None
+    kept = geom_backend_mod._quantize_preserving_components(multi_line, 1e-8)
+    assert kept is not None
+    assert len(geom_backend_mod._iter_atomic_parts(kept)) == 2
+
+    # When an accumulator holds an earlier union (short_seg + long_seg), coarse 1e-6 must be skipped
+    observed_parts: list[int] = []
+
+    def track_preserving(a, _b):
+        if len(observed_parts) < 2:
+            observed_parts.append(len(geom_backend_mod._iter_atomic_parts(a)))
+            raise GEOSException("TopologyException: need precision retry")
+        observed_parts.append(len(geom_backend_mod._iter_atomic_parts(a)))
+        return a.intersection(LineString([(0.0, 0.0), (3.0, 0.0)]))
+
+    out_multi = geom_backend_mod._run_pairwise_overlay(
+        op_fn=track_preserving,
+        geom_a=multi_line,
+        geom_b=LineString([(0.0, 0.0), (3.0, 0.0)]),
+        grid_sizes=(1e-6, 1e-8),
+    )
+    assert observed_parts[-1] == 2
+    assert out_multi.length == pytest.approx(1.0 + 4e-7, abs=1e-9)
+
+    # 2. Repair-induced emptiness must not return left operand unchanged or drop union operand
+    poly_a = box(0.0, 0.0, 10.0, 10.0)
+    poly_b = box(2.0, 2.0, 8.0, 8.0)
+    real_repair = geom_backend_mod._repair_for_overlay
+
+    monkeypatch.setattr(
+        geom_backend_mod,
+        "_repair_for_overlay",
+        lambda g: Polygon() if g.equals(poly_b) else real_repair(g),
+    )
+    with pytest.raises(GEOSException, match="difference repair empty"):
+        geom_backend_mod._run_pairwise_overlay(
+            op_fn=lambda _a, _b: (_ for _ in ()).throw(GEOSException("difference repair empty")),
+            geom_a=poly_a,
+            geom_b=poly_b,
+            grid_sizes=(1e-6,),
+        )
+
+    real_unary_union = ops.unary_union
+
+    def drop_test_union(geoms):
+        items = list(geoms)
+        # Fail if both operands are present so repair/grid paths are exercised; fail if B dropped
+        if len(items) == 1:
+            raise AssertionError("safe_unary_union dropped an operand after repair emptied it")
+        raise GEOSException("TopologyException: cannot merge invalid polygon")
+
+    monkeypatch.setattr(geom_backend_mod.ops, "unary_union", drop_test_union)
+    with pytest.raises(GEOSException, match="cannot merge"):
+        safe_unary_union([poly_a, poly_b])
+    monkeypatch.undo()
+
+    # 3. Three disjoint inputs: bulk fails, pair (A, B) succeeds, accumulator + C fails (must raise)
+    box_a = box(0.0, 0.0, 1.0, 1.0)
+    box_b = box(5.0, 0.0, 6.0, 1.0)
+    box_c = box(10.0, 0.0, 11.0, 1.0)
+
+    def fail_on_c_union(geoms):
+        items = list(geoms)
+        if len(items) >= 3:
+            raise GEOSException("TopologyException: bulk union failed")
+        if any(float(g.bounds[2]) > 9.5 for g in items):
+            raise GEOSException("TopologyException: third component failed")
+        return real_unary_union(items)
+
+    monkeypatch.setattr(geom_backend_mod.ops, "unary_union", fail_on_c_union)
+    with pytest.raises(GEOSException, match="third component failed"):
+        safe_unary_union([box_a, box_b, box_c], grid_sizes=(1e-6,))
+
+    # Also verify accumulator formed by (short_seg + long_seg) rejects coarse 1e-6 when merging box_c
+    acc_pair = safe_unary_union([short_seg, long_seg])
+
+    def fail_first_pair_union(geoms):
+        items = list(geoms)
+        if any(len(geom_backend_mod._iter_atomic_parts(g)) == 2 for g in items) and len(items) == 2:
+            # First call is unquantized accumulator -> raise; coarse 1e-6 would drop short_seg
+            if min(g.length for g in items) > 0.0 and any(
+                min(p.length for p in geom_backend_mod._iter_atomic_parts(g)) < 1e-6
+                for g in items
+            ):
+                if getattr(fail_first_pair_union, "calls", 0) == 0:
+                    fail_first_pair_union.calls = 1
+                    raise GEOSException("TopologyException: retry pair")
+        return real_unary_union(items)
+
+    fail_first_pair_union.calls = 0
+    monkeypatch.setattr(geom_backend_mod.ops, "unary_union", fail_first_pair_union)
+    merged_acc = geom_backend_mod._union_pair_with_grid(
+        acc_pair, LineString([(5.0, 0.0), (6.0, 0.0)]), grid_sizes=(1e-6, 1e-8)
+    )
+    assert len(geom_backend_mod._iter_atomic_parts(merged_acc)) == 3
+    monkeypatch.undo()
+
+    # 4. Bounded balanced divide-and-conquer fallback succeeds when bulk >32 fails, and enforces cap
+    boxes_64 = [box(float(i * 2), 0.0, float(i * 2 + 1), 1.0) for i in range(64)]
+    slice_calls = {"count": 0}
+
+    def fail_large_bulk_union(geoms):
+        items = list(geoms)
+        slice_calls["count"] += 1
+        if len(items) > 32:
+            raise GEOSException("TopologyException: bulk batch too large")
+        return real_unary_union(items)
+
+    monkeypatch.setattr(geom_backend_mod.ops, "unary_union", fail_large_bulk_union)
+    bal_result = safe_unary_union(boxes_64, grid_sizes=(1e-6,))
+    assert bal_result.area == pytest.approx(64.0, abs=1e-6)
+    assert slice_calls["count"] < 20  # O(log N) splits instead of O(N^2) fold
+
+    with pytest.raises(GEOSException, match="cap"):
+        geom_backend_mod._balanced_unary_union(
+            boxes_64,
+            grid_sizes=(1e-6,),
+            last_exc=GEOSException("TopologyException: cap exceeded"),
+            max_ops=2,
+        )
