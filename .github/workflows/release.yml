@@ -1,3 +1,4 @@
+# harness-template-version: 2.0.0
 name: Release QGIS Plugin
 
 on:
@@ -23,6 +24,7 @@ jobs:
     outputs:
       should_release: ${{ steps.resolve.outputs.should_release }}
       tag_name: ${{ steps.resolve.outputs.tag_name }}
+      is_latest_tag: ${{ steps.resolve.outputs.is_latest_tag }}
 
     steps:
       - name: Checkout repository with full tags
@@ -69,8 +71,16 @@ jobs:
             fi
           fi
 
+          LATEST_TAG=$(git tag -l "v[0-9]*.[0-9]*.[0-9]*" --sort=-v:refname | head -n 1 || true)
+          if [ -z "${LATEST_TAG}" ] || [ "${TAG_NAME}" = "${LATEST_TAG}" ]; then
+            IS_LATEST_TAG="true"
+          else
+            IS_LATEST_TAG="false"
+          fi
+
           echo "tag_name=${TAG_NAME}" >> "$GITHUB_OUTPUT"
           echo "should_release=${SHOULD_RELEASE}" >> "$GITHUB_OUTPUT"
+          echo "is_latest_tag=${IS_LATEST_TAG}" >> "$GITHUB_OUTPUT"
 
   build-and-release:
     name: Validate, Package ZIP, and Publish GitHub Release
@@ -100,7 +110,12 @@ jobs:
         run: ruff check .
 
       - name: Run Bandit SAST on Python sources
-        run: bandit -c pyproject.toml -r scripts vector_data_office_boy
+        run: |
+          targets=("scripts" "vector_data_office_boy")
+          if [ -d ".github/scripts" ]; then
+            targets+=(".github/scripts")
+          fi
+          bandit -c pyproject.toml -r "${targets[@]}"
 
       - name: Run Pytest suite
         run: pytest -v
@@ -118,3 +133,59 @@ jobs:
           files: |
             dist/vector_data_office_boy.zip
             dist/SHA256SUMS.txt
+
+  publish-changelog-pages:
+    name: Publish Changelog Preview to GitHub Pages (Optional)
+    needs: [prepare-release, build-and-release]
+    if: >-
+      vars.ENABLE_CHANGELOG_PAGES == 'true' &&
+      needs.prepare-release.outputs.is_latest_tag == 'true' &&
+      needs.build-and-release.result == 'success'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - name: Checkout target release tag
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ needs.prepare-release.outputs.tag_name }}
+
+      - name: Set up Python 3.12
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Build Standalone Static HTML Changelog Preview
+        id: build_preview
+        run: |
+          if [ -f ".github/scripts/changelog_builder.py" ] && [ -f ".github/templates/changelog_preview.html.tmpl" ] && [ -f "CHANGELOG.md" ]; then
+            python .github/scripts/changelog_builder.py \
+              --input CHANGELOG.md \
+              --template .github/templates/changelog_preview.html.tmpl \
+              --out-json _site/changelog.json \
+              --out-html _site/index.html \
+              --project-name "Vector Data Office Boy"
+            echo "built=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "Changelog preview tooling not present on target tag; skipping Pages deploy."
+            echo "built=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Upload GitHub Pages artifact
+        if: ${{ steps.build_preview.outputs.built == 'true' }}
+        uses: actions/upload-pages-artifact@v3
+        with:
+          name: github-pages-${{ github.run_attempt }}
+          path: _site/
+
+      - name: Deploy Changelog Preview to GitHub Pages
+        id: deployment
+        if: ${{ steps.build_preview.outputs.built == 'true' }}
+        uses: actions/deploy-pages@v4
+        with:
+          artifact_name: github-pages-${{ github.run_attempt }}

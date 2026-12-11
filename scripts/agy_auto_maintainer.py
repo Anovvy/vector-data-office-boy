@@ -206,7 +206,7 @@ def _build_system_instruction(agent_md_text: str) -> str:
         "3. Keep recommended_patches concrete and scoped to exact target_files "
         "(e.g., requirements-dev.txt, vector_data_office_boy/metadata.txt, .github/workflows/ci.yml).\n"
         "4. Never recommend breaking QGIS 3.22 minimum version support unless critically required.\n\n"
-        "--- AGENT.MD SUMMARY ---\n"
+        "--- AGENTS.MD SUMMARY ---\n"
         f"{agent_md_text}"
     )
 
@@ -392,8 +392,8 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument(
         "--agent-md",
         type=Path,
-        default=Path("AGENT.md"),
-        help="Path to AGENT.md governance charter.",
+        default=Path("AGENTS.md"),
+        help="Path to AGENTS.md governance charter.",
     )
     parser.add_argument(
         "--qgis-latest-tag",
