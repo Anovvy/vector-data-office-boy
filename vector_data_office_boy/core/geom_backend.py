@@ -534,6 +534,14 @@ def extract_polygonal(geom: BaseGeometry | None, min_area: float = 0.0) -> BaseG
     return merged_parts[0] if len(merged_parts) == 1 else MultiPolygon(merged_parts)
 
 
+def _make_valid_compat(geom_2d: BaseGeometry) -> BaseGeometry:
+    """Invoke shapely.make_valid with structure method and Shapely 2.0 compatibility."""
+    try:
+        return shapely.make_valid(geom_2d, method="structure")
+    except TypeError:
+        return shapely.make_valid(geom_2d)
+
+
 def safe_make_valid(geom: BaseGeometry | None, min_area: float = 0.0) -> BaseGeometry:
     """Repair invalid polygon geometries via structure-preserving make_valid."""
     if geom is None or geom.is_empty:
@@ -544,11 +552,12 @@ def safe_make_valid(geom: BaseGeometry | None, min_area: float = 0.0) -> BaseGeo
 
     repaired: BaseGeometry
     try:
-        repaired = shapely.make_valid(geom_2d, method="structure")
-    except TypeError:
-        repaired = shapely.make_valid(geom_2d)
+        repaired = _make_valid_compat(geom_2d)
     except Exception:
-        repaired = geom_2d.buffer(0.0)
+        try:
+            repaired = geom_2d.buffer(0.0)
+        except GEOSException:
+            return Polygon()
 
     poly = extract_polygonal(repaired, min_area=min_area)
     if not poly.is_empty and not poly.is_valid:
@@ -570,11 +579,9 @@ def _repair_for_overlay(geom: BaseGeometry | None) -> BaseGeometry:
     if geom_2d.is_valid:
         return geom_2d
     try:
-        return shapely.make_valid(geom_2d, method="structure")
-    except TypeError:
-        return shapely.make_valid(geom_2d)
+        return _make_valid_compat(geom_2d)
     except GEOSException:
-        return geom_2d
+        return GeometryCollection()
 
 
 def _iter_atomic_parts(geom: BaseGeometry | None) -> list[BaseGeometry]:
@@ -604,22 +611,26 @@ def _preserves_member_coverage(
     whole: BaseGeometry | None,
     member_candidates: list[BaseGeometry],
 ) -> bool:
-    """Verify combined geometry retains coverage from every member without demanding equal part counts."""
+    """Verify combined geometry covers every member without demanding equal part counts."""
     if whole is None or whole.is_empty:
         return False
     for member in member_candidates:
         try:
-            overlap = whole.intersection(member)
+            if not whole.covers(member):
+                return False
         except GEOSException:
-            return False
-        if not _has_expected_dimension(member, overlap):
             return False
     return True
 
 
 def _repair_preserving_components(geom: BaseGeometry) -> BaseGeometry | None:
-    """Repair geometry only if every non-empty atomic member retains its geometry dimension."""
-    parts = _iter_atomic_parts(geom)
+    """Repair invalid geometry only if every atomic member retains its geometry dimension."""
+    geom_2d = to_2d(geom)
+    if geom_2d.is_empty:
+        return None
+    if geom_2d.is_valid:
+        return geom_2d
+    parts = _iter_atomic_parts(geom_2d)
     if not parts:
         return None
     repaired_parts = [_repair_for_overlay(part) for part in parts]
@@ -628,7 +639,7 @@ def _repair_preserving_components(geom: BaseGeometry) -> BaseGeometry | None:
         for part, rp in zip(parts, repaired_parts, strict=False)
     ):
         return None
-    repaired = _repair_for_overlay(geom)
+    repaired = _repair_for_overlay(geom_2d)
     if not _preserves_member_coverage(repaired, repaired_parts):
         return None
     return repaired

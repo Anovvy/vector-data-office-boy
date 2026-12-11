@@ -619,3 +619,32 @@ def test_component_preservation_repair_rejection_and_bounded_balanced_union(
     assert not geom_backend_mod._difference_preserves_uncovered(
         host_poly, inner_poly, Polygon(), 1e-8
     )
+
+    # 7. Partial island truncation under buffer(0), Shapely 2.0 make_valid fallback, and valid fast path
+    island_tall = box(11.0, 1.0, 12.0, 8.0)
+    assert (
+        geom_backend_mod._buffer_zero_preserving_components(
+            MultiPolygon([bad_hole_poly, island_tall])
+        )
+        is None
+    )
+
+    valid_mp = MultiPolygon([box(0.0, 0.0, 1.0, 1.0), box(5.0, 0.0, 6.0, 1.0)])
+    with monkeypatch.context() as mp_ctx:
+        mp_ctx.setattr(
+            geom_backend_mod,
+            "_preserves_member_coverage",
+            lambda *_a, **_kw: (_ for _ in ()).throw(AssertionError("fast path bypassed")),
+        )
+        assert geom_backend_mod._repair_preserving_components(valid_mp).equals(valid_mp)
+
+    def compat_failing_make_valid(geom_in, **kwargs):
+        if "method" in kwargs:
+            raise TypeError("unexpected keyword argument 'method'")
+        raise GEOSException("TopologyException: compat make_valid failed")
+
+    with monkeypatch.context() as mp_ctx:
+        mp_ctx.setattr(geom_backend_mod.shapely, "make_valid", compat_failing_make_valid)
+        assert geom_backend_mod._repair_preserving_components(nan_ring_poly) is None
+        bad_line = LineString([(0.0, 0.0), (1.0, float("nan")), (2.0, 0.0)])
+        assert geom_backend_mod._repair_preserving_components(bad_line) is None
