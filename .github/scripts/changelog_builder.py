@@ -1,4 +1,4 @@
-﻿# harness-template-version: 2.0.0
+# harness-template-version: 2.0.0
 """Deterministic, zero-dependency CHANGELOG.md -> changelog.json + standalone HTML preview builder."""
 
 from __future__ import annotations

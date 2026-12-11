@@ -83,12 +83,10 @@ jobs:
           echo "is_latest_tag=${IS_LATEST_TAG}" >> "$GITHUB_OUTPUT"
 
   build-and-release:
-    name: Validate, Package ZIP, Release & Build Changelog Preview
+    name: Validate, Package ZIP, and Publish GitHub Release
     needs: prepare-release
     if: ${{ needs.prepare-release.outputs.should_release == 'true' }}
     runs-on: ubuntu-latest
-    outputs:
-      preview_built: ${{ steps.build_preview.outputs.preview_built == 'true' }}
 
     steps:
       - name: Checkout target release ref
@@ -136,40 +134,13 @@ jobs:
             dist/vector_data_office_boy.zip
             dist/SHA256SUMS.txt
 
-      - name: Build Standalone Static HTML Changelog Preview (Optional)
-        id: build_preview
-        continue-on-error: true
-        run: |
-          if [ -f ".github/scripts/changelog_builder.py" ] && [ -f ".github/templates/changelog_preview.html.tmpl" ] && [ -f "CHANGELOG.md" ]; then
-            python .github/scripts/changelog_builder.py \
-              --input CHANGELOG.md \
-              --template .github/templates/changelog_preview.html.tmpl \
-              --out-json dist/changelog/changelog.json \
-              --out-html dist/changelog/index.html \
-              --project-name "Vector Data Office Boy"
-            echo "preview_built=true" >> "$GITHUB_OUTPUT"
-          else
-            echo "Changelog preview tooling not present on target tag; skipping preview build."
-            echo "preview_built=false" >> "$GITHUB_OUTPUT"
-          fi
-
-      - name: Upload changelog preview artifact
-        if: ${{ steps.build_preview.outcome == 'success' && steps.build_preview.outputs.preview_built == 'true' }}
-        continue-on-error: true
-        uses: actions/upload-artifact@v4
-        with:
-          name: changelog-preview
-          path: dist/changelog/
-          retention-days: 30
-          overwrite: true
-
   publish-changelog-pages:
     name: Publish Changelog Preview to GitHub Pages (Optional)
     needs: [prepare-release, build-and-release]
     if: >-
       vars.ENABLE_CHANGELOG_PAGES == 'true' &&
       needs.prepare-release.outputs.is_latest_tag == 'true' &&
-      needs.build-and-release.outputs.preview_built == 'true'
+      needs.build-and-release.result == 'success'
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -179,17 +150,42 @@ jobs:
       name: github-pages
       url: ${{ steps.deployment.outputs.page_url }}
     steps:
-      - name: Download changelog preview artifact
-        uses: actions/download-artifact@v4
+      - name: Checkout target release tag
+        uses: actions/checkout@v4
         with:
-          name: changelog-preview
-          path: _site/
+          ref: ${{ needs.prepare-release.outputs.tag_name }}
+
+      - name: Set up Python 3.12
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Build Standalone Static HTML Changelog Preview
+        id: build_preview
+        run: |
+          if [ -f ".github/scripts/changelog_builder.py" ] && [ -f ".github/templates/changelog_preview.html.tmpl" ] && [ -f "CHANGELOG.md" ]; then
+            python .github/scripts/changelog_builder.py \
+              --input CHANGELOG.md \
+              --template .github/templates/changelog_preview.html.tmpl \
+              --out-json _site/changelog.json \
+              --out-html _site/index.html \
+              --project-name "Vector Data Office Boy"
+            echo "built=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "Changelog preview tooling not present on target tag; skipping Pages deploy."
+            echo "built=false" >> "$GITHUB_OUTPUT"
+          fi
 
       - name: Upload GitHub Pages artifact
+        if: ${{ steps.build_preview.outputs.built == 'true' }}
         uses: actions/upload-pages-artifact@v3
         with:
+          name: github-pages-${{ github.run_attempt }}
           path: _site/
 
       - name: Deploy Changelog Preview to GitHub Pages
         id: deployment
+        if: ${{ steps.build_preview.outputs.built == 'true' }}
         uses: actions/deploy-pages@v4
+        with:
+          artifact_name: github-pages-${{ github.run_attempt }}
