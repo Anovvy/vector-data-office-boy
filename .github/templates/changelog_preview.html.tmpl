@@ -505,17 +505,43 @@
 
       const params = new URLSearchParams(window.location.search);
       let activeSurface = surfaces.includes(params.get("tab")) ? params.get("tab") : surfaces[0];
-      let allExpanded = true;
       let searchIndex = 0;
+      let tocObserver = null;
+
+      const usedAnchorIds = new Set();
+      allReleases.forEach((rel) => {
+        const surfPart = String(rel.surface || "app").replace(/[^a-zA-Z0-9._-]/g, "-");
+        const verPart = String(rel.version || "unreleased")
+          .replace(/\+/g, "-plus-")
+          .replace(/[^a-zA-Z0-9._-]/g, "-");
+        const baseId = "release-" + surfPart + "-" + verPart;
+        let candidate = baseId;
+        let suffix = 2;
+        while (usedAnchorIds.has(candidate)) {
+          candidate = baseId + "-" + suffix;
+          suffix += 1;
+        }
+        usedAnchorIds.add(candidate);
+        rel._anchorId = candidate;
+      });
 
       const themeSelect = document.getElementById("themeSelect");
-      const savedTheme = localStorage.getItem("agy-changelog-theme") || "auto";
+      let savedTheme = "auto";
+      try {
+        savedTheme = localStorage.getItem("agy-changelog-theme") || "auto";
+      } catch (_err) {
+        savedTheme = "auto";
+      }
       document.documentElement.setAttribute("data-theme", savedTheme);
       themeSelect.value = savedTheme;
       themeSelect.addEventListener("change", () => {
         const val = themeSelect.value;
         document.documentElement.setAttribute("data-theme", val);
-        localStorage.setItem("agy-changelog-theme", val);
+        try {
+          localStorage.setItem("agy-changelog-theme", val);
+        } catch (_err) {
+          // Ignore storage write restriction in strict privacy contexts.
+        }
       });
 
       function showToast(msg) {
@@ -568,6 +594,11 @@
         const countEl = document.getElementById("feedCount");
         const releases = getFilteredReleases();
 
+        if (tocObserver) {
+          tocObserver.disconnect();
+          tocObserver = null;
+        }
+
         feed.replaceChildren();
         toc.replaceChildren();
         countEl.textContent = releases.length + (releases.length === 1 ? " release" : " releases");
@@ -576,11 +607,12 @@
           const empty = document.createElement("p");
           empty.textContent = "No releases recorded for this surface yet.";
           feed.appendChild(empty);
+          updateExpandButtonLabel();
           return;
         }
 
         releases.forEach((rel, idx) => {
-          const anchorId = "release-" + (rel.surface || "app") + "-" + rel.version.replace(/[^a-zA-Z0-9._-]/g, "");
+          const anchorId = rel._anchorId || ("release-" + idx);
           const card = document.createElement("article");
           card.className = "release-card";
           card.id = anchorId;
@@ -622,7 +654,8 @@
             if (!sec.items || !sec.items.length) return;
             const details = document.createElement("details");
             details.className = "section-box" + (sec.type === "Breaking Changes" ? " is-breaking" : "");
-            details.open = allExpanded;
+            details.open = true;
+            details.addEventListener("toggle", updateExpandButtonLabel);
 
             const sum = document.createElement("summary");
             const labelSpan = document.createElement("span");
@@ -650,7 +683,7 @@
           const li = document.createElement("li");
           const a = document.createElement("a");
           a.className = "toc-link" + (idx === 0 ? " active" : "");
-          a.href = "#" + anchorId;
+          a.href = "#" + encodeURIComponent(anchorId);
           a.textContent = rel.version;
           a.dataset.target = anchorId;
           li.appendChild(a);
@@ -662,13 +695,24 @@
       }
 
       function updateExpandButtonLabel() {
-        document.getElementById("toggleExpandBtn").textContent = allExpanded ? "Collapse all" : "Expand all";
+        const boxes = Array.from(document.querySelectorAll("#releaseFeed details.section-box"));
+        const btn = document.getElementById("toggleExpandBtn");
+        if (!boxes.length) {
+          btn.disabled = true;
+          btn.textContent = "Expand all";
+          return;
+        }
+        btn.disabled = false;
+        const anyClosed = boxes.some((d) => !d.open);
+        btn.textContent = anyClosed ? "Expand all" : "Collapse all";
       }
 
       document.getElementById("toggleExpandBtn").addEventListener("click", () => {
-        allExpanded = !allExpanded;
-        document.querySelectorAll("#releaseFeed details.section-box").forEach((d) => {
-          d.open = allExpanded;
+        const boxes = Array.from(document.querySelectorAll("#releaseFeed details.section-box"));
+        if (!boxes.length) return;
+        const shouldOpen = boxes.some((d) => !d.open);
+        boxes.forEach((d) => {
+          d.open = shouldOpen;
         });
         updateExpandButtonLabel();
       });
@@ -706,6 +750,19 @@
         searchInput.focus();
       }
 
+      function syncSearchSelection(items) {
+        if (!items.length) {
+          searchInput.removeAttribute("aria-activedescendant");
+          return;
+        }
+        items.forEach((el, i) => el.setAttribute("aria-selected", i === searchIndex ? "true" : "false"));
+        const active = items[searchIndex];
+        if (active) {
+          searchInput.setAttribute("aria-activedescendant", active.id);
+          active.scrollIntoView({ block: "nearest" });
+        }
+      }
+
       function renderSearchResults(query) {
         const q = query.trim().toLowerCase();
         const matches = getFilteredReleases().filter((rel) => {
@@ -721,6 +778,7 @@
 
         searchResults.replaceChildren();
         if (!matches.length) {
+          searchInput.removeAttribute("aria-activedescendant");
           const p = document.createElement("p");
           p.textContent = "No matching releases found.";
           searchResults.appendChild(p);
@@ -728,10 +786,12 @@
         }
 
         if (searchIndex >= matches.length) searchIndex = 0;
+        const renderedItems = [];
         matches.forEach((rel, idx) => {
           const btn = document.createElement("button");
           btn.type = "button";
           btn.className = "search-result";
+          btn.id = "search-opt-" + idx;
           btn.setAttribute("role", "option");
           btn.setAttribute("aria-selected", idx === searchIndex ? "true" : "false");
 
@@ -746,13 +806,15 @@
           btn.appendChild(title);
           btn.appendChild(sub);
           btn.addEventListener("click", () => {
-            const anchorId = "release-" + (rel.surface || "app") + "-" + rel.version.replace(/[^a-zA-Z0-9._-]/g, "");
+            const anchorId = rel._anchorId || "";
             searchDialog.close();
-            const target = document.getElementById(anchorId);
+            const target = anchorId ? document.getElementById(anchorId) : null;
             if (target) target.scrollIntoView({ behavior: "smooth" });
           });
           searchResults.appendChild(btn);
+          renderedItems.push(btn);
         });
+        syncSearchSelection(renderedItems);
       }
 
       searchInput.addEventListener("input", () => {
@@ -766,11 +828,11 @@
         if (e.key === "ArrowDown") {
           e.preventDefault();
           searchIndex = (searchIndex + 1) % items.length;
-          items.forEach((el, i) => el.setAttribute("aria-selected", i === searchIndex ? "true" : "false"));
+          syncSearchSelection(items);
         } else if (e.key === "ArrowUp") {
           e.preventDefault();
           searchIndex = (searchIndex - 1 + items.length) % items.length;
-          items.forEach((el, i) => el.setAttribute("aria-selected", i === searchIndex ? "true" : "false"));
+          syncSearchSelection(items);
         } else if (e.key === "Enter") {
           e.preventDefault();
           items[searchIndex].click();
@@ -790,7 +852,7 @@
       function observeScrollSpy() {
         const links = Array.from(document.querySelectorAll("#tocList .toc-link"));
         if (!("IntersectionObserver" in window) || !links.length) return;
-        const observer = new IntersectionObserver((entries) => {
+        tocObserver = new IntersectionObserver((entries) => {
           entries.forEach((entry) => {
             if (entry.isIntersecting) {
               const id = entry.target.id;
@@ -798,7 +860,7 @@
             }
           });
         }, { rootMargin: "-20% 0px -65% 0px" });
-        document.querySelectorAll("#releaseFeed .release-card").forEach((card) => observer.observe(card));
+        document.querySelectorAll("#releaseFeed .release-card").forEach((card) => tocObserver.observe(card));
       }
 
       renderTabs();

@@ -56,11 +56,11 @@ jobs:
         run: pytest -v
 
       - name: Validate QGIS plugin archive when package exists
-        if: ${{ hashFiles('vector_data_office_boy/metadata.txt', 'scripts/package_plugin.py') != '' }}
+        if: ${{ hashFiles('vector_data_office_boy/metadata.txt') != '' && hashFiles('scripts/package_plugin.py') != '' }}
         run: python scripts/package_plugin.py --validate
 
       - name: Build Standalone HTML Changelog Preview (Verification)
-        if: ${{ hashFiles('.github/scripts/changelog_builder.py', '.github/templates/changelog_preview.html.tmpl', 'CHANGELOG.md') != '' }}
+        if: ${{ hashFiles('.github/scripts/changelog_builder.py') != '' && hashFiles('.github/templates/changelog_preview.html.tmpl') != '' && hashFiles('CHANGELOG.md') != '' }}
         run: |
           python .github/scripts/changelog_builder.py \
             --input CHANGELOG.md \

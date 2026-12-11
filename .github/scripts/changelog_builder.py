@@ -7,6 +7,7 @@ import argparse
 import datetime
 import html
 import json
+import os
 import re
 import sys
 from pathlib import Path
@@ -14,15 +15,15 @@ from typing import Any
 
 RELEASE_HEADING_RE = re.compile(
     r"^##\s+(?:\[?v?([0-9]+\.[0-9]+\.[0-9]+(?:-[0-9A-Za-z.-]+)?(?:\+[0-9A-Za-z.-]+)?)\]?(?:\([^)]*\))?)"
-    r"(?:\s*(?:-|â€”|\|)?\s*\(?(\d{4}-\d{2}-\d{2})\)?)?\s*$"
+    r"(?:\s*(?:-|\u2014|\|)?\s*\(?(\d{4}-\d{2}-\d{2})\)?)?\s*$"
 )
 SUBSECTION_RE = re.compile(r"^###\s+(.+?)\s*$")
-BULLET_RE = re.compile(r"^\s*[-*]\s+(.+?)\s*$")
-MARKDOWN_LINK_RE = re.compile(r"\[([^\]]+)\]\([^)]+\)")
+BULLET_RE = re.compile(r"^\s*(?:[-*]|\d+\.)\s+(.+?)\s*$")
+MARKDOWN_LINK_RE = re.compile(r"\[([^\[\]]+)\]\([^)]+\)")
 COMMIT_HASH_PARENS_RE = re.compile(r"\s*\(\s*(?:closes\s+|fixes\s+)?(?:[0-9a-f]{7,40}|#\d+)(?:\s*,\s*(?:[0-9a-f]{7,40}|#\d+))*\s*\)", re.IGNORECASE)
 TRAILING_HASH_RE = re.compile(r"\s+[0-9a-f]{7,40}\s*$", re.IGNORECASE)
 
-SECTION_ORDER = ["Breaking Changes", "Features", "Improvements", "Fixes", "Reverts"]
+SECTION_ORDER = ["Breaking Changes", "Features", "Improvements", "Fixes", "Removed", "Reverts"]
 
 
 def _normalize_section(raw_heading: str) -> str:
@@ -35,7 +36,9 @@ def _normalize_section(raw_heading: str) -> str:
         return "Improvements"
     if clean in ("bug fixes", "fixes", "fix", "fixed"):
         return "Fixes"
-    if clean in ("reverts", "revert", "removed"):
+    if clean == "removed":
+        return "Removed"
+    if clean in ("reverts", "revert"):
         return "Reverts"
     return raw_heading.strip()
 
@@ -72,6 +75,7 @@ def _synthesize_headline_and_summary(version: str, sections: list[dict[str, Any]
         ("Features", "feature", "features"),
         ("Improvements", "improvement", "improvements"),
         ("Fixes", "fix", "fixes"),
+        ("Removed", "removal", "removals"),
         ("Reverts", "revert", "reverts"),
     ]
     for sec_name, singular, plural in label_map:
@@ -198,30 +202,54 @@ def _resolve_surfaces(args: argparse.Namespace) -> list[tuple[str, Path]]:
 def _serialize_json_for_html(data: dict[str, Any]) -> str:
     raw = json.dumps(data, ensure_ascii=False)
     return (
-        raw.replace("</", "<\\/")
-        .replace("<!--", "<\\!--")
+        raw.replace("<", "\\u003c")
         .replace("\u2028", "\\u2028")
         .replace("\u2029", "\\u2029")
     )
 
 
+def _resolve_generated_at(args: argparse.Namespace, releases: list[dict[str, Any]]) -> str:
+    explicit = str(getattr(args, "generated_at", "") or "").strip()
+    if explicit:
+        return explicit
+
+    epoch_raw = os.environ.get("SOURCE_DATE_EPOCH", "").strip()
+    if epoch_raw:
+        dt = datetime.datetime.fromtimestamp(int(epoch_raw), tz=datetime.timezone.utc)
+        return dt.strftime("%Y-%m-%dT%H:%M:%SZ")
+
+    latest_date = max((str(rel.get("date") or "").strip() for rel in releases), default="")
+    if latest_date:
+        return f"{latest_date}T00:00:00Z"
+    return "1970-01-01T00:00:00Z"
+
+
 def build_changelog(args: argparse.Namespace) -> int:
     surfaces_spec = _resolve_surfaces(args)
+    missing_inputs = [str(p) for _, p in surfaces_spec if not p.is_file()]
+    if missing_inputs:
+        raise FileNotFoundError(
+            f"Requested changelog input file(s) not found: {', '.join(missing_inputs)}"
+        )
+
+    out_html_arg = str(args.out_html or "").strip()
+    template_path = Path(args.template)
+    if out_html_arg and not template_path.is_file():
+        raise FileNotFoundError(f"HTML changelog template not found: {template_path}")
+
     surface_names: list[str] = []
     all_releases: list[dict[str, Any]] = []
 
     for surface_name, changelog_path in surfaces_spec:
         if surface_name not in surface_names:
             surface_names.append(surface_name)
-        if not changelog_path.is_file():
-            continue
         md_text = changelog_path.read_text(encoding="utf-8")
         all_releases.extend(parse_changelog_markdown(md_text, surface_name))
 
     project_name = args.project_name.strip() if args.project_name else Path.cwd().name or "Project"
     payload = {
         "project": project_name,
-        "generatedAt": datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
+        "generatedAt": _resolve_generated_at(args, all_releases),
         "surfaces": surface_names,
         "releases": all_releases,
     }
@@ -230,13 +258,12 @@ def build_changelog(args: argparse.Namespace) -> int:
     out_json.parent.mkdir(parents=True, exist_ok=True)
     out_json.write_text(json.dumps(payload, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
 
-    template_path = Path(args.template)
-    if template_path.is_file():
+    if out_html_arg:
         tmpl = template_path.read_text(encoding="utf-8")
         safe_json = _serialize_json_for_html(payload)
         safe_project = html.escape(project_name, quote=True)
         rendered = tmpl.replace("{{PROJECT_NAME_HTML}}", safe_project).replace("{{CHANGELOG_JSON_SCRIPT}}", safe_json)
-        out_html = Path(args.out_html)
+        out_html = Path(out_html_arg)
         out_html.parent.mkdir(parents=True, exist_ok=True)
         out_html.write_text(rendered, encoding="utf-8")
 
@@ -263,11 +290,16 @@ def main() -> int:
         help="Path to standalone HTML preview template.",
     )
     parser.add_argument("--out-json", default="dist/changelog/changelog.json", help="Output changelog.json path.")
-    parser.add_argument("--out-html", default="dist/changelog/index.html", help="Output index.html preview path.")
+    parser.add_argument("--out-html", default="dist/changelog/index.html", help="Output index.html preview path (pass empty string for JSON-only).")
     parser.add_argument("--project-name", default="", help="Display name of the project.")
+    parser.add_argument("--generated-at", default="", help="Optional ISO-8601 timestamp override for deterministic metadata.")
 
     args = parser.parse_args()
-    return build_changelog(args)
+    try:
+        return build_changelog(args)
+    except FileNotFoundError as exc:
+        print(f"ERROR: {exc}", file=sys.stderr)
+        return 1
 
 
 if __name__ == "__main__":

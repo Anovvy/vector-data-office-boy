@@ -24,6 +24,7 @@ jobs:
     outputs:
       should_release: ${{ steps.resolve.outputs.should_release }}
       tag_name: ${{ steps.resolve.outputs.tag_name }}
+      is_latest_tag: ${{ steps.resolve.outputs.is_latest_tag }}
 
     steps:
       - name: Checkout repository with full tags
@@ -70,14 +71,24 @@ jobs:
             fi
           fi
 
+          LATEST_TAG=$(git tag -l "v[0-9]*.[0-9]*.[0-9]*" --sort=-v:refname | head -n 1 || true)
+          if [ -z "${LATEST_TAG}" ] || [ "${TAG_NAME}" = "${LATEST_TAG}" ]; then
+            IS_LATEST_TAG="true"
+          else
+            IS_LATEST_TAG="false"
+          fi
+
           echo "tag_name=${TAG_NAME}" >> "$GITHUB_OUTPUT"
           echo "should_release=${SHOULD_RELEASE}" >> "$GITHUB_OUTPUT"
+          echo "is_latest_tag=${IS_LATEST_TAG}" >> "$GITHUB_OUTPUT"
 
   build-and-release:
-    name: Validate, Package ZIP, Build Changelog Preview & Release
+    name: Validate, Package ZIP, Release & Build Changelog Preview
     needs: prepare-release
     if: ${{ needs.prepare-release.outputs.should_release == 'true' }}
     runs-on: ubuntu-latest
+    outputs:
+      preview_built: ${{ steps.build_preview.outputs.preview_built == 'true' }}
 
     steps:
       - name: Checkout target release ref
@@ -101,7 +112,12 @@ jobs:
         run: ruff check .
 
       - name: Run Bandit SAST on Python sources
-        run: bandit -c pyproject.toml -r scripts vector_data_office_boy .github/scripts
+        run: |
+          targets=("scripts" "vector_data_office_boy")
+          if [ -d ".github/scripts" ]; then
+            targets+=(".github/scripts")
+          fi
+          bandit -c pyproject.toml -r "${targets[@]}"
 
       - name: Run Pytest suite
         run: pytest -v
@@ -109,22 +125,6 @@ jobs:
       - name: Build and validate QGIS plugin archive
         run: |
           python scripts/package_plugin.py --validate --check-tag "${{ needs.prepare-release.outputs.tag_name }}"
-
-      - name: Build Standalone Static HTML Changelog Preview
-        run: |
-          python .github/scripts/changelog_builder.py \
-            --input CHANGELOG.md \
-            --template .github/templates/changelog_preview.html.tmpl \
-            --out-json dist/changelog/changelog.json \
-            --out-html dist/changelog/index.html \
-            --project-name "Vector Data Office Boy"
-
-      - name: Upload immutable changelog preview artifact
-        uses: actions/upload-artifact@v4
-        with:
-          name: changelog-preview
-          path: dist/changelog/
-          retention-days: 30
 
       - name: Publish GitHub Release with QGIS plugin ZIP and SHA256SUMS
         uses: softprops/action-gh-release@v2
@@ -136,10 +136,40 @@ jobs:
             dist/vector_data_office_boy.zip
             dist/SHA256SUMS.txt
 
+      - name: Build Standalone Static HTML Changelog Preview (Optional)
+        id: build_preview
+        continue-on-error: true
+        run: |
+          if [ -f ".github/scripts/changelog_builder.py" ] && [ -f ".github/templates/changelog_preview.html.tmpl" ] && [ -f "CHANGELOG.md" ]; then
+            python .github/scripts/changelog_builder.py \
+              --input CHANGELOG.md \
+              --template .github/templates/changelog_preview.html.tmpl \
+              --out-json dist/changelog/changelog.json \
+              --out-html dist/changelog/index.html \
+              --project-name "Vector Data Office Boy"
+            echo "preview_built=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "Changelog preview tooling not present on target tag; skipping preview build."
+            echo "preview_built=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Upload changelog preview artifact
+        if: ${{ steps.build_preview.outcome == 'success' && steps.build_preview.outputs.preview_built == 'true' }}
+        continue-on-error: true
+        uses: actions/upload-artifact@v4
+        with:
+          name: changelog-preview
+          path: dist/changelog/
+          retention-days: 30
+          overwrite: true
+
   publish-changelog-pages:
     name: Publish Changelog Preview to GitHub Pages (Optional)
-    needs: build-and-release
-    if: vars.ENABLE_CHANGELOG_PAGES == 'true'
+    needs: [prepare-release, build-and-release]
+    if: >-
+      vars.ENABLE_CHANGELOG_PAGES == 'true' &&
+      needs.prepare-release.outputs.is_latest_tag == 'true' &&
+      needs.build-and-release.outputs.preview_built == 'true'
     runs-on: ubuntu-latest
     permissions:
       contents: read
