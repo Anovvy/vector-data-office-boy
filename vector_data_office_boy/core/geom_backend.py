@@ -600,6 +600,40 @@ def _has_expected_dimension(orig_part: BaseGeometry, candidate: BaseGeometry | N
     return not candidate.is_empty
 
 
+def _preserves_member_coverage(
+    whole: BaseGeometry | None,
+    member_candidates: list[BaseGeometry],
+) -> bool:
+    """Verify combined geometry retains coverage from every member without demanding equal part counts."""
+    if whole is None or whole.is_empty:
+        return False
+    for member in member_candidates:
+        try:
+            overlap = whole.intersection(member)
+        except GEOSException:
+            return False
+        if not _has_expected_dimension(member, overlap):
+            return False
+    return True
+
+
+def _repair_preserving_components(geom: BaseGeometry) -> BaseGeometry | None:
+    """Repair geometry only if every non-empty atomic member retains its geometry dimension."""
+    parts = _iter_atomic_parts(geom)
+    if not parts:
+        return None
+    repaired_parts = [_repair_for_overlay(part) for part in parts]
+    if not all(
+        _has_expected_dimension(part, rp)
+        for part, rp in zip(parts, repaired_parts, strict=False)
+    ):
+        return None
+    repaired = _repair_for_overlay(geom)
+    if not _preserves_member_coverage(repaired, repaired_parts):
+        return None
+    return repaired
+
+
 def _quantize_for_overlay(geom: BaseGeometry, grid_size: float) -> BaseGeometry | None:
     """Snap coordinates onto a precision grid, returning None if GEOS fails or collapses."""
     if geom is None or geom.is_empty:
@@ -621,20 +655,20 @@ def _quantize_preserving_components(
     parts = _iter_atomic_parts(geom)
     if not parts:
         return None
+    q_parts: list[BaseGeometry] = []
     for part in parts:
         q_part = _quantize_for_overlay(part, grid_size)
-        if not _has_expected_dimension(part, q_part):
+        if not _has_expected_dimension(part, q_part) or q_part is None:
             return None
+        q_parts.append(q_part)
     q_full = _quantize_for_overlay(geom, grid_size)
-    if q_full is None or q_full.is_empty:
-        return None
-    if len(_iter_atomic_parts(q_full)) == 0:
+    if not _preserves_member_coverage(q_full, q_parts):
         return None
     return q_full
 
 
 def _buffer_zero_preserving_components(geom: BaseGeometry) -> BaseGeometry | None:
-    """Apply buffer(0) to polygonal geometries only if every component survives."""
+    """Apply buffer(0) to polygonal geometries only if every member's buffered coverage survives."""
     if geom is None or geom.is_empty:
         return None
     if geom.geom_type not in ("Polygon", "MultiPolygon"):
@@ -642,14 +676,51 @@ def _buffer_zero_preserving_components(geom: BaseGeometry) -> BaseGeometry | Non
     parts = _iter_atomic_parts(geom)
     if not parts:
         return None
+    buffered_parts: list[BaseGeometry] = []
     try:
         for part in parts:
-            if extract_polygonal(part.buffer(0.0)).is_empty:
+            bp = extract_polygonal(part.buffer(0.0))
+            if bp.is_empty:
                 return None
+            buffered_parts.append(bp)
         cleaned = extract_polygonal(geom.buffer(0.0))
     except GEOSException:
         return None
-    return None if cleaned.is_empty else cleaned
+    if not _preserves_member_coverage(cleaned, buffered_parts):
+        return None
+    return cleaned
+
+
+def _difference_preserves_uncovered(
+    orig_a: BaseGeometry,
+    orig_b: BaseGeometry,
+    candidate: BaseGeometry,
+    tol: float,
+) -> bool:
+    """Reject snapped/buffered difference results that erase uncovered parts or hosts."""
+    a_2d = to_2d(orig_a)
+    b_2d = to_2d(orig_b)
+    if candidate.is_empty:
+        try:
+            return bool(b_2d.covers(a_2d))
+        except GEOSException:
+            return False
+
+    pad = max(float(tol) * 2.0, 1e-9)
+    for part in _iter_atomic_parts(a_2d):
+        try:
+            is_disjoint = bool(part.disjoint(b_2d))
+        except GEOSException:
+            return False
+        if not is_disjoint:
+            continue
+        try:
+            near = candidate.intersection(part.buffer(pad))
+        except GEOSException:
+            return False
+        if not _has_expected_dimension(part, near):
+            return False
+    return True
 
 
 def _run_pairwise_overlay(
@@ -657,6 +728,7 @@ def _run_pairwise_overlay(
     geom_a: BaseGeometry,
     geom_b: BaseGeometry,
     grid_sizes: tuple[float, ...],
+    approx_validator: Callable[[BaseGeometry, float], bool] | None = None,
 ) -> BaseGeometry:
     try:
         return op_fn(geom_a, geom_b)
@@ -665,9 +737,9 @@ def _run_pairwise_overlay(
 
     base_a = geom_a
     base_b = geom_b
-    rep_a = _repair_for_overlay(geom_a)
-    rep_b = _repair_for_overlay(geom_b)
-    if not rep_a.is_empty and not rep_b.is_empty:
+    rep_a = _repair_preserving_components(geom_a)
+    rep_b = _repair_preserving_components(geom_b)
+    if rep_a is not None and rep_b is not None:
         base_a = rep_a
         base_b = rep_b
         try:
@@ -681,17 +753,28 @@ def _run_pairwise_overlay(
         if qa is None or qb is None:
             continue
         try:
-            return op_fn(qa, qb)
+            cand = op_fn(qa, qb)
         except GEOSException as exc:
             last_exc = exc
+            continue
+        if approx_validator is not None and not approx_validator(cand, grid_size):
+            continue
+        return cand
 
-    buf_a = _buffer_zero_preserving_components(base_a)
-    buf_b = _buffer_zero_preserving_components(base_b)
-    if buf_a is not None and buf_b is not None:
-        try:
-            return op_fn(buf_a, buf_b)
-        except GEOSException as exc:
-            last_exc = exc
+    if base_a.geom_type in ("Polygon", "MultiPolygon") or base_b.geom_type in (
+        "Polygon",
+        "MultiPolygon",
+    ):
+        buf_a = _buffer_zero_preserving_components(base_a)
+        buf_b = _buffer_zero_preserving_components(base_b)
+        if buf_a is not None and buf_b is not None:
+            try:
+                cand = op_fn(buf_a, buf_b)
+            except GEOSException as exc:
+                last_exc = exc
+            else:
+                if approx_validator is None or approx_validator(cand, 1e-9):
+                    return cand
 
     raise last_exc
 
@@ -727,6 +810,9 @@ def safe_difference(
         geom_a=geom_a,
         geom_b=geom_b,
         grid_sizes=grid_sizes,
+        approx_validator=lambda cand, tol: _difference_preserves_uncovered(
+            geom_a, geom_b, cand, tol
+        ),
     )
 
 
@@ -750,13 +836,17 @@ def _union_pair_with_grid(
         except GEOSException as exc:
             last_exc = exc
 
-    buf_a = _buffer_zero_preserving_components(acc)
-    buf_i = _buffer_zero_preserving_components(item)
-    if buf_a is not None and buf_i is not None:
-        try:
-            return ops.unary_union([buf_a, buf_i])
-        except GEOSException as exc:
-            last_exc = exc
+    if acc.geom_type in ("Polygon", "MultiPolygon") or item.geom_type in (
+        "Polygon",
+        "MultiPolygon",
+    ):
+        buf_a = _buffer_zero_preserving_components(acc)
+        buf_i = _buffer_zero_preserving_components(item)
+        if buf_a is not None and buf_i is not None:
+            try:
+                return ops.unary_union([buf_a, buf_i])
+            except GEOSException as exc:
+                last_exc = exc
 
     raise last_exc
 
@@ -804,9 +894,9 @@ def safe_unary_union(
     except GEOSException as exc:
         last_exc: GEOSException = exc
 
-    repaired = [_repair_for_overlay(g) for g in valid_geoms]
-    if all(not rg.is_empty for rg in repaired):
-        working = repaired
+    repaired_raw = [_repair_preserving_components(g) for g in valid_geoms]
+    if all(rg is not None for rg in repaired_raw):
+        working = [rg for rg in repaired_raw if rg is not None]
         try:
             return ops.unary_union(working)
         except GEOSException as exc:

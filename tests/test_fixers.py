@@ -9,7 +9,7 @@ import geopandas as gpd
 import pytest
 from shapely import ops
 from shapely.errors import GEOSException
-from shapely.geometry import LineString, MultiLineString, Polygon, box
+from shapely.geometry import LineString, MultiLineString, MultiPolygon, Polygon, box
 
 import vector_data_office_boy.core.geom_backend as geom_backend_mod
 from tests.conftest import BENCHMARK_SHP, compute_sha256, temp_vector_data_test_shp
@@ -475,22 +475,31 @@ def test_component_preservation_repair_rejection_and_bounded_balanced_union(
         safe_unary_union([poly_a, poly_b])
     monkeypatch.undo()
 
-    # 3. Three disjoint inputs: bulk fails, pair (A, B) succeeds, accumulator + C fails (must raise)
+    # 3. Three disjoint inputs: [C, A, B] splits to [C] + [A, B], A+B merges, final C+(A+B) fails
     box_a = box(0.0, 0.0, 1.0, 1.0)
     box_b = box(5.0, 0.0, 6.0, 1.0)
     box_c = box(10.0, 0.0, 11.0, 1.0)
+    ab_merged = {"ok": False}
+    final_merge_attempted = {"ok": False}
 
     def fail_on_c_union(geoms):
         items = list(geoms)
         if len(items) >= 3:
             raise GEOSException("TopologyException: bulk union failed")
-        if any(float(g.bounds[2]) > 9.5 for g in items):
+        if len(items) == 2 and all(float(g.bounds[2]) < 9.5 for g in items):
+            ab_merged["ok"] = True
+            return real_unary_union(items)
+        if len(items) == 2 and any(float(g.bounds[2]) > 9.5 for g in items):
+            if ab_merged["ok"]:
+                final_merge_attempted["ok"] = True
             raise GEOSException("TopologyException: third component failed")
         return real_unary_union(items)
 
     monkeypatch.setattr(geom_backend_mod.ops, "unary_union", fail_on_c_union)
     with pytest.raises(GEOSException, match="third component failed"):
-        safe_unary_union([box_a, box_b, box_c], grid_sizes=(1e-6,))
+        safe_unary_union([box_c, box_a, box_b], grid_sizes=(1e-6,))
+    assert ab_merged["ok"]
+    assert final_merge_attempted["ok"]
 
     # Also verify accumulator formed by (short_seg + long_seg) rejects coarse 1e-6 when merging box_c
     acc_pair = safe_unary_union([short_seg, long_seg])
@@ -539,3 +548,74 @@ def test_component_preservation_repair_rejection_and_bounded_balanced_union(
             last_exc=GEOSException("TopologyException: cap exceeded"),
             max_ops=2,
         )
+
+    # 5. Buffer(0) whole-geometry island erasure rejection & multipart NaN repair rejection
+    bad_hole_poly = Polygon(
+        [(0.0, 0.0), (10.0, 0.0), (10.0, 10.0), (0.0, 10.0), (0.0, 0.0)],
+        [[(8.0, -4.0), (15.0, -4.0), (15.0, 7.0), (8.0, 7.0), (8.0, -4.0)]],
+    )
+    island_poly = box(11.0, 1.0, 12.0, 2.0)
+    mp_island = MultiPolygon([bad_hole_poly, island_poly])
+    assert geom_backend_mod._buffer_zero_preserving_components(mp_island) is None
+
+    nan_ring_poly = Polygon(
+        [(10.0, 0.0), (11.0, 0.0), (12.0, float("nan")), (12.0, 0.0), (10.0, 0.0)]
+    )
+    mp_nan = MultiPolygon([box(0.0, 0.0, 1.0, 1.0), nan_ring_poly])
+    assert geom_backend_mod._repair_preserving_components(mp_nan) is None
+
+    # 6. Difference gate rejects snapped erasure of disjoint part & uncovered host polygon
+    winner_line = LineString([(0.0, 0.0), (2.0, 0.0)])
+    loser_multi = MultiLineString(
+        [
+            [(0.0, 0.0), (1.0, 0.0)],
+            [(0.0, 4e-9), (2.0, 4e-9)],
+        ]
+    )
+    diff_calls = {"count": 0}
+
+    def flaky_snappable_diff(a, b):
+        diff_calls["count"] += 1
+        if diff_calls["count"] <= 2:
+            raise GEOSException("TopologyException: side location conflict in diff")
+        return a.difference(b)
+
+    with pytest.raises(GEOSException, match="side location conflict"):
+        geom_backend_mod._run_pairwise_overlay(
+            op_fn=flaky_snappable_diff,
+            geom_a=loser_multi,
+            geom_b=winner_line,
+            grid_sizes=(1e-8,),
+            approx_validator=lambda cand, tol: geom_backend_mod._difference_preserves_uncovered(
+                loser_multi, winner_line, cand, tol
+            ),
+        )
+
+    # Genuine complete duplicate accepts empty difference even under approx_validator
+    dup_a = LineString([(0.0, 0.0), (2.0, 0.0)])
+    dup_b = LineString([(0.0, 0.0), (2.0, 0.0)])
+    dup_calls = {"count": 0}
+
+    def flaky_dup_diff(a, b):
+        dup_calls["count"] += 1
+        if dup_calls["count"] <= 2:
+            raise GEOSException("TopologyException: side location conflict on duplicate")
+        return a.difference(b)
+
+    dup_out = geom_backend_mod._run_pairwise_overlay(
+        op_fn=flaky_dup_diff,
+        geom_a=dup_a,
+        geom_b=dup_b,
+        grid_sizes=(1e-8,),
+        approx_validator=lambda cand, tol: geom_backend_mod._difference_preserves_uncovered(
+            dup_a, dup_b, cand, tol
+        ),
+    )
+    assert dup_out.is_empty
+
+    # Contained polygon host with narrow uncovered strip (not covered by contained poly) must reject empty
+    host_poly = box(0.0, 0.0, 10.0, 10.0)
+    inner_poly = box(0.0, 0.0, 10.0 - 4e-9, 10.0)
+    assert not geom_backend_mod._difference_preserves_uncovered(
+        host_poly, inner_poly, Polygon(), 1e-8
+    )
