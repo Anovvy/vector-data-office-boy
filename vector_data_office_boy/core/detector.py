@@ -6,7 +6,7 @@ import math
 from pathlib import Path
 from typing import Any
 
-from shapely import STRtree, ops
+from shapely import STRtree
 from shapely.geometry import Polygon
 from shapely.geometry.base import BaseGeometry
 from shapely.validation import explain_validity
@@ -21,7 +21,9 @@ from vector_data_office_boy.core.geom_backend import (
     parse_validity_location,
     polsby_popper,
     resolve_oid_ref,
+    safe_intersection,
     safe_make_valid,
+    safe_unary_union,
     shared_boundary_length,
 )
 from vector_data_office_boy.core.models import (
@@ -224,7 +226,7 @@ def scan_overlaps(
             gj = working[j]
             if gj.is_empty:
                 continue
-            inter = extract_polygonal(gi.intersection(gj))
+            inter = extract_polygonal(safe_intersection(gi, gj))
             if inter.is_empty:
                 continue
             area_m2 = float(inter.area)
@@ -297,7 +299,7 @@ def scan_internal_gaps(
     records: list[TopologyErrorRecord] = []
 
     if non_empty:
-        union_geom = ops.unary_union(non_empty)
+        union_geom = safe_unary_union(non_empty)
         union_polys: list[Polygon] = []
         if union_geom.geom_type == "Polygon":
             union_polys = [union_geom]

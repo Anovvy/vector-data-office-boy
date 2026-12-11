@@ -5,7 +5,7 @@
 [![CI Pipeline](https://github.com/Anovvy/vector-data-office-boy/actions/workflows/ci.yml/badge.svg)](https://github.com/Anovvy/vector-data-office-boy/actions/workflows/ci.yml)
 [![QGIS Plugin Repository](https://img.shields.io/badge/QGIS%20Plugin%20Repo-Vector%20Data%20Office%20Boy-589632.svg)](https://plugins.qgis.org/plugins/vector_data_office_boy/)
 [![QGIS Minimum Version](https://img.shields.io/badge/QGIS-%3E%3D%203.22-589632.svg)](https://qgis.org/)
-[![Plugin Version](https://img.shields.io/badge/Version-1.1.0-blue.svg)](https://github.com/Anovvy/vector-data-office-boy/releases)
+[![Plugin Version](https://img.shields.io/badge/Version-1.1.2-blue.svg)](https://github.com/Anovvy/vector-data-office-boy/releases)
 [![License: GPL-2.0-or-later](https://img.shields.io/badge/License-GPL--2.0--or--later-orange.svg)](LICENSE)
 
 ## Overview
@@ -71,7 +71,7 @@ Install development dependencies in a virtual environment with `pip install -r r
 ruff check .
 bandit -c pyproject.toml -r scripts vector_data_office_boy
 pytest -v
-python scripts/package_plugin.py --validate --check-tag v1.1.1
+python scripts/package_plugin.py --validate --check-tag v1.1.2
 ```
 
 Automated tests copy sample datasets from `data_test/` (such as `data_test/demo_data_polygon.shp`) into isolated temporary directories so source fixtures are never mutated; GitHub Actions handles CI checks, PR QA review, weekly dependency maintenance, and tagged releases.

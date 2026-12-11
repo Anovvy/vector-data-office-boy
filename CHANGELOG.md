@@ -7,6 +7,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.1.2] - 2026-12-11
+
+### Fixed
+- **GEOS Overlay Exception Resilience (`core/geom_backend.py`, `core/detector.py`, `core/fixer_*.py`, `core/detector_line.py`)**: Added `safe_intersection`, `safe_difference`, and `safe_unary_union` wrappers across polygon and line topology scanners/fixers with automatic geometry validity repair, progressive `shapely.set_precision` grid quantization, and `buffer(0)` fallback to recover cleanly from `GEOSException` (`TopologyException: side location conflict`).
+
+### Added
+- **Top-Level Window Minimize & Restore (`ui/common.py`, `ui/*_dialog.py`, `plugin.py`)**: Added `configure_non_modal_window` and `restore_and_focus_dialog` so all three non-modal dialogs (Point, Line, Polygon) run as top-level windows with Minimize, Maximize, System Menu, and Close buttons, dedicated taskbar icons, clean disposal on QGIS exit, and automatic un-minimize/focus when reopened from the Plugins menu or toolbar.
+
 ## [1.1.1] - 2026-12-02
 
 ### Fixed

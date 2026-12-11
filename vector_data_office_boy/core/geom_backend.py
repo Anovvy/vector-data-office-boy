@@ -4,12 +4,13 @@ from __future__ import annotations
 
 import math
 import re
-from collections.abc import Callable
+from collections.abc import Callable, Iterable
 from dataclasses import dataclass
 from typing import Any
 
 import shapely
 from shapely import ops
+from shapely.errors import GEOSException
 from shapely.geometry import (
     GeometryCollection,
     LineString,
@@ -525,12 +526,20 @@ def extract_polygonal(geom: BaseGeometry | None, min_area: float = 0.0) -> BaseG
     mp = MultiPolygon(parts)
     if mp.is_valid:
         return mp
-    merged = ops.unary_union(parts)
+    merged = safe_unary_union(parts)
     merged_parts: list[Polygon] = []
     _collect_polygons(merged, merged_parts, min_area)
     if not merged_parts:
         return Polygon()
     return merged_parts[0] if len(merged_parts) == 1 else MultiPolygon(merged_parts)
+
+
+def _make_valid_compat(geom_2d: BaseGeometry) -> BaseGeometry:
+    """Invoke shapely.make_valid with structure method and Shapely 2.0 compatibility."""
+    try:
+        return shapely.make_valid(geom_2d, method="structure")
+    except TypeError:
+        return shapely.make_valid(geom_2d)
 
 
 def safe_make_valid(geom: BaseGeometry | None, min_area: float = 0.0) -> BaseGeometry:
@@ -543,16 +552,391 @@ def safe_make_valid(geom: BaseGeometry | None, min_area: float = 0.0) -> BaseGeo
 
     repaired: BaseGeometry
     try:
-        repaired = shapely.make_valid(geom_2d, method="structure")
-    except TypeError:
-        repaired = shapely.make_valid(geom_2d)
+        repaired = _make_valid_compat(geom_2d)
     except Exception:
-        repaired = geom_2d.buffer(0.0)
+        try:
+            repaired = geom_2d.buffer(0.0)
+        except GEOSException:
+            return Polygon()
 
     poly = extract_polygonal(repaired, min_area=min_area)
     if not poly.is_empty and not poly.is_valid:
         poly = extract_polygonal(poly.buffer(0.0), min_area=min_area)
     return poly
+
+
+_OVERLAY_PRECISION_GRID_SIZES: tuple[float, ...] = (1e-8, 1e-7, 1e-6, 1e-5, 1e-4, 1e-3)
+_MAX_FALLBACK_UNION_OPS: int = 256
+
+
+def _repair_for_overlay(geom: BaseGeometry | None) -> BaseGeometry:
+    """Repair invalid geometry while preserving polygonal vs linear/point family."""
+    if geom is None or geom.is_empty:
+        return GeometryCollection()
+    if geom.geom_type in ("Polygon", "MultiPolygon"):
+        return safe_make_valid(geom)
+    geom_2d = to_2d(geom)
+    if geom_2d.is_valid:
+        return geom_2d
+    try:
+        return _make_valid_compat(geom_2d)
+    except GEOSException:
+        return GeometryCollection()
+
+
+def _iter_atomic_parts(geom: BaseGeometry | None) -> list[BaseGeometry]:
+    """Flatten multi-geometries and collections into non-empty atomic primitives."""
+    if geom is None or geom.is_empty:
+        return []
+    if geom.geom_type in ("MultiPolygon", "MultiLineString", "MultiPoint", "GeometryCollection"):
+        parts: list[BaseGeometry] = []
+        for sub in geom.geoms:
+            parts.extend(_iter_atomic_parts(sub))
+        return parts
+    return [geom]
+
+
+def _has_expected_dimension(orig_part: BaseGeometry, candidate: BaseGeometry | None) -> bool:
+    """Check that a quantized or buffered atomic part retains its geometry family."""
+    if candidate is None or candidate.is_empty:
+        return False
+    if orig_part.geom_type == "Polygon":
+        return not extract_polygonal(candidate).is_empty
+    if orig_part.geom_type in ("LineString", "LinearRing"):
+        return not extract_linear(candidate).is_empty
+    return not candidate.is_empty
+
+
+def _preserves_member_coverage(
+    whole: BaseGeometry | None,
+    member_candidates: list[BaseGeometry],
+) -> bool:
+    """Verify combined geometry covers every member without demanding equal part counts."""
+    if whole is None or whole.is_empty:
+        return False
+    for member in member_candidates:
+        try:
+            if not whole.covers(member):
+                return False
+        except GEOSException:
+            return False
+    return True
+
+
+def _repair_preserving_components(geom: BaseGeometry) -> BaseGeometry | None:
+    """Repair invalid geometry only if every atomic member retains its geometry dimension."""
+    geom_2d = to_2d(geom)
+    if geom_2d.is_empty:
+        return None
+    if geom_2d.is_valid:
+        return geom_2d
+    parts = _iter_atomic_parts(geom_2d)
+    if not parts:
+        return None
+    repaired_parts = [_repair_for_overlay(part) for part in parts]
+    if not all(
+        _has_expected_dimension(part, rp)
+        for part, rp in zip(parts, repaired_parts, strict=False)
+    ):
+        return None
+    repaired = _repair_for_overlay(geom_2d)
+    if not _preserves_member_coverage(repaired, repaired_parts):
+        return None
+    return repaired
+
+
+def _quantize_for_overlay(geom: BaseGeometry, grid_size: float) -> BaseGeometry | None:
+    """Snap coordinates onto a precision grid, returning None if GEOS fails or collapses."""
+    if geom is None or geom.is_empty:
+        return None
+    if hasattr(shapely, "set_precision"):
+        try:
+            snapped = shapely.set_precision(geom, grid_size)
+        except GEOSException:
+            return None
+        return None if snapped.is_empty else snapped
+    return geom
+
+
+def _quantize_preserving_components(
+    geom: BaseGeometry,
+    grid_size: float,
+) -> BaseGeometry | None:
+    """Quantize geometry only if every non-empty atomic component survives intact."""
+    parts = _iter_atomic_parts(geom)
+    if not parts:
+        return None
+    q_parts: list[BaseGeometry] = []
+    for part in parts:
+        q_part = _quantize_for_overlay(part, grid_size)
+        if not _has_expected_dimension(part, q_part) or q_part is None:
+            return None
+        q_parts.append(q_part)
+    q_full = _quantize_for_overlay(geom, grid_size)
+    if not _preserves_member_coverage(q_full, q_parts):
+        return None
+    return q_full
+
+
+def _buffer_zero_preserving_components(geom: BaseGeometry) -> BaseGeometry | None:
+    """Apply buffer(0) to polygonal geometries only if every member's buffered coverage survives."""
+    if geom is None or geom.is_empty:
+        return None
+    if geom.geom_type not in ("Polygon", "MultiPolygon"):
+        return geom
+    parts = _iter_atomic_parts(geom)
+    if not parts:
+        return None
+    buffered_parts: list[BaseGeometry] = []
+    try:
+        for part in parts:
+            bp = extract_polygonal(part.buffer(0.0))
+            if bp.is_empty:
+                return None
+            buffered_parts.append(bp)
+        cleaned = extract_polygonal(geom.buffer(0.0))
+    except GEOSException:
+        return None
+    if not _preserves_member_coverage(cleaned, buffered_parts):
+        return None
+    return cleaned
+
+
+def _difference_preserves_uncovered(
+    orig_a: BaseGeometry,
+    orig_b: BaseGeometry,
+    candidate: BaseGeometry,
+    tol: float,
+) -> bool:
+    """Reject snapped/buffered difference results that erase uncovered parts or hosts."""
+    a_2d = to_2d(orig_a)
+    b_2d = to_2d(orig_b)
+    if candidate.is_empty:
+        try:
+            return bool(b_2d.covers(a_2d))
+        except GEOSException:
+            return False
+
+    pad = max(float(tol) * 2.0, 1e-9)
+    for part in _iter_atomic_parts(a_2d):
+        try:
+            is_disjoint = bool(part.disjoint(b_2d))
+        except GEOSException:
+            return False
+        if not is_disjoint:
+            continue
+        try:
+            near = candidate.intersection(part.buffer(pad))
+        except GEOSException:
+            return False
+        if not _has_expected_dimension(part, near):
+            return False
+    return True
+
+
+def _run_pairwise_overlay(
+    op_fn: Callable[[BaseGeometry, BaseGeometry], BaseGeometry],
+    geom_a: BaseGeometry,
+    geom_b: BaseGeometry,
+    grid_sizes: tuple[float, ...],
+    approx_validator: Callable[[BaseGeometry, float], bool] | None = None,
+) -> BaseGeometry:
+    try:
+        return op_fn(geom_a, geom_b)
+    except GEOSException as exc:
+        last_exc: GEOSException = exc
+
+    base_a = geom_a
+    base_b = geom_b
+    rep_a = _repair_preserving_components(geom_a)
+    rep_b = _repair_preserving_components(geom_b)
+    if rep_a is not None and rep_b is not None:
+        base_a = rep_a
+        base_b = rep_b
+        try:
+            return op_fn(base_a, base_b)
+        except GEOSException as exc:
+            last_exc = exc
+
+    for grid_size in grid_sizes:
+        qa = _quantize_preserving_components(base_a, grid_size)
+        qb = _quantize_preserving_components(base_b, grid_size)
+        if qa is None or qb is None:
+            continue
+        try:
+            cand = op_fn(qa, qb)
+        except GEOSException as exc:
+            last_exc = exc
+            continue
+        if approx_validator is not None and not approx_validator(cand, grid_size):
+            continue
+        return cand
+
+    if base_a.geom_type in ("Polygon", "MultiPolygon") or base_b.geom_type in (
+        "Polygon",
+        "MultiPolygon",
+    ):
+        buf_a = _buffer_zero_preserving_components(base_a)
+        buf_b = _buffer_zero_preserving_components(base_b)
+        if buf_a is not None and buf_b is not None:
+            try:
+                cand = op_fn(buf_a, buf_b)
+            except GEOSException as exc:
+                last_exc = exc
+            else:
+                if approx_validator is None or approx_validator(cand, 1e-9):
+                    return cand
+
+    raise last_exc
+
+
+def safe_intersection(
+    geom_a: BaseGeometry | None,
+    geom_b: BaseGeometry | None,
+    grid_sizes: tuple[float, ...] = _OVERLAY_PRECISION_GRID_SIZES,
+) -> BaseGeometry:
+    """Compute intersection with progressive GEOS TopologyException recovery."""
+    if geom_a is None or geom_b is None or geom_a.is_empty or geom_b.is_empty:
+        return GeometryCollection()
+    return _run_pairwise_overlay(
+        op_fn=lambda a, b: a.intersection(b),
+        geom_a=geom_a,
+        geom_b=geom_b,
+        grid_sizes=grid_sizes,
+    )
+
+
+def safe_difference(
+    geom_a: BaseGeometry | None,
+    geom_b: BaseGeometry | None,
+    grid_sizes: tuple[float, ...] = _OVERLAY_PRECISION_GRID_SIZES,
+) -> BaseGeometry:
+    """Compute difference with progressive GEOS TopologyException recovery."""
+    if geom_a is None or geom_a.is_empty:
+        return GeometryCollection()
+    if geom_b is None or geom_b.is_empty:
+        return geom_a
+    return _run_pairwise_overlay(
+        op_fn=lambda a, b: a.difference(b),
+        geom_a=geom_a,
+        geom_b=geom_b,
+        grid_sizes=grid_sizes,
+        approx_validator=lambda cand, tol: _difference_preserves_uncovered(
+            geom_a, geom_b, cand, tol
+        ),
+    )
+
+
+def _union_pair_with_grid(
+    acc: BaseGeometry,
+    item: BaseGeometry,
+    grid_sizes: tuple[float, ...],
+) -> BaseGeometry:
+    try:
+        return ops.unary_union([acc, item])
+    except GEOSException as exc:
+        last_exc: GEOSException = exc
+
+    for grid_size in grid_sizes:
+        qa = _quantize_preserving_components(acc, grid_size)
+        qi = _quantize_preserving_components(item, grid_size)
+        if qa is None or qi is None:
+            continue
+        try:
+            return ops.unary_union([qa, qi])
+        except GEOSException as exc:
+            last_exc = exc
+
+    if acc.geom_type in ("Polygon", "MultiPolygon") or item.geom_type in (
+        "Polygon",
+        "MultiPolygon",
+    ):
+        buf_a = _buffer_zero_preserving_components(acc)
+        buf_i = _buffer_zero_preserving_components(item)
+        if buf_a is not None and buf_i is not None:
+            try:
+                return ops.unary_union([buf_a, buf_i])
+            except GEOSException as exc:
+                last_exc = exc
+
+    raise last_exc
+
+
+def _balanced_unary_union(
+    geoms: list[BaseGeometry],
+    grid_sizes: tuple[float, ...],
+    last_exc: GEOSException,
+    max_ops: int = _MAX_FALLBACK_UNION_OPS,
+) -> BaseGeometry:
+    """Merge geometries via bounded balanced divide-and-conquer, propagating failures."""
+    state: dict[str, Any] = {"ops": 0, "last_exc": last_exc}
+
+    def _merge_slice(subset: list[BaseGeometry], allow_bulk: bool = True) -> BaseGeometry:
+        if len(subset) == 1:
+            return subset[0]
+        if state["ops"] >= max_ops:
+            raise state["last_exc"]
+        state["ops"] += 1
+        if len(subset) == 2:
+            return _union_pair_with_grid(subset[0], subset[1], grid_sizes)
+        if allow_bulk:
+            try:
+                return ops.unary_union(subset)
+            except GEOSException as exc:
+                state["last_exc"] = exc
+        mid = len(subset) // 2
+        left = _merge_slice(subset[:mid], allow_bulk=True)
+        right = _merge_slice(subset[mid:], allow_bulk=True)
+        return _union_pair_with_grid(left, right, grid_sizes)
+
+    return _merge_slice(geoms, allow_bulk=False)
+
+
+def safe_unary_union(
+    geoms: Iterable[BaseGeometry | None],
+    grid_sizes: tuple[float, ...] = _OVERLAY_PRECISION_GRID_SIZES,
+) -> BaseGeometry:
+    """Compute unary_union with progressive GEOS TopologyException recovery."""
+    valid_geoms = [g for g in geoms if g is not None and not g.is_empty]
+    if not valid_geoms:
+        return GeometryCollection()
+    try:
+        return ops.unary_union(valid_geoms)
+    except GEOSException as exc:
+        last_exc: GEOSException = exc
+
+    repaired_raw = [_repair_preserving_components(g) for g in valid_geoms]
+    if all(rg is not None for rg in repaired_raw):
+        working = [rg for rg in repaired_raw if rg is not None]
+        try:
+            return ops.unary_union(working)
+        except GEOSException as exc:
+            last_exc = exc
+    else:
+        working = valid_geoms
+
+    for grid_size in grid_sizes:
+        q_raw = [_quantize_preserving_components(g, grid_size) for g in working]
+        if all(qg is not None for qg in q_raw):
+            quantized = [qg for qg in q_raw if qg is not None]
+            try:
+                return ops.unary_union(quantized)
+            except GEOSException as exc:
+                last_exc = exc
+
+    buf_raw = [_buffer_zero_preserving_components(g) for g in working]
+    if all(bg is not None for bg in buf_raw):
+        buffered = [bg for bg in buf_raw if bg is not None]
+        try:
+            return ops.unary_union(buffered)
+        except GEOSException as exc:
+            last_exc = exc
+        if len(buffered) >= 2:
+            return _balanced_unary_union(buffered, grid_sizes, last_exc=last_exc)
+
+    if len(working) >= 2:
+        return _balanced_unary_union(working, grid_sizes, last_exc=last_exc)
+    raise last_exc
 
 
 def polsby_popper(area_m2: float, perim_m: float) -> float:
@@ -712,10 +1096,10 @@ def shared_boundary_length(geom_a: BaseGeometry, geom_b: BaseGeometry) -> float:
     """Measure shared boundary length with tolerance fallback for float drift."""
     if geom_a is None or geom_b is None or geom_a.is_empty or geom_b.is_empty:
         return 0.0
-    exact_len = float(geom_a.boundary.intersection(geom_b.boundary).length)
+    exact_len = float(safe_intersection(geom_a.boundary, geom_b.boundary).length)
     if exact_len > 0.0:
         return exact_len
-    return float(geom_a.boundary.intersection(geom_b.buffer(1e-4)).length)
+    return float(safe_intersection(geom_a.boundary, geom_b.buffer(1e-4)).length)
 
 
 def resolve_oid_ref(attrs: dict[str, Any], fallback_fid: int) -> str:
@@ -750,7 +1134,7 @@ def _polygon_part_count(geom: BaseGeometry) -> int:
 
 def merge_adjacent_polygons(neighbor: BaseGeometry, piece: BaseGeometry) -> BaseGeometry:
     """Union an adjacent gap or sliver piece into a neighbor, healing hairline cracks."""
-    merged = extract_polygonal(safe_make_valid(ops.unary_union([neighbor, piece])))
+    merged = extract_polygonal(safe_make_valid(safe_unary_union([neighbor, piece])))
     orig_parts = _polygon_part_count(neighbor)
     if _polygon_part_count(merged) <= orig_parts or not hasattr(shapely, "snap"):
         return merged
@@ -759,14 +1143,14 @@ def merge_adjacent_polygons(neighbor: BaseGeometry, piece: BaseGeometry) -> Base
     snap_tol = max(1e-6, min(1e-3, dist * 2.0 + 1e-5))
     snapped_piece = shapely.snap(piece, neighbor, snap_tol)
     merged_piece = extract_polygonal(
-        safe_make_valid(ops.unary_union([neighbor, snapped_piece]))
+        safe_make_valid(safe_unary_union([neighbor, snapped_piece]))
     )
     if not merged_piece.is_empty and _polygon_part_count(merged_piece) <= orig_parts:
         return merged_piece
 
     snapped_nbr = shapely.snap(neighbor, piece, snap_tol)
     merged_nbr = extract_polygonal(
-        safe_make_valid(ops.unary_union([snapped_nbr, piece]))
+        safe_make_valid(safe_unary_union([snapped_nbr, piece]))
     )
     if not merged_nbr.is_empty and _polygon_part_count(merged_nbr) <= orig_parts:
         return merged_nbr

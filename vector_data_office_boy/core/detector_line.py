@@ -25,6 +25,8 @@ from vector_data_office_boy.core.geom_backend import (
     endpoint_key,
     extract_linear,
     extract_points,
+    safe_intersection,
+    safe_unary_union,
     vertex_interior_angle_deg,
 )
 from vector_data_office_boy.core.models import (
@@ -370,7 +372,7 @@ def detect_self_overlap_segments(
                     (bc[1][0], bc[1][1]),
                 )
                 if angle < 0.5:
-                    exact = extract_linear(seg_a.intersection(seg_b))
+                    exact = extract_linear(safe_intersection(seg_a, seg_b))
                     if not exact.is_empty and exact.length > 1e-7:
                         overlap_pieces.append(exact)
                     else:
@@ -378,14 +380,14 @@ def detect_self_overlap_segments(
                         overlap_pieces.append(shorter)
                 continue
 
-            inter = extract_linear(seg_a.intersection(seg_b))
+            inter = extract_linear(safe_intersection(seg_a, seg_b))
             if not inter.is_empty and inter.length > 1e-7:
                 overlap_pieces.append(inter)
 
     if not overlap_pieces:
         return []
 
-    merged = safe_linemerge(ops.unary_union(overlap_pieces))
+    merged = safe_linemerge(safe_unary_union(overlap_pieces))
     min_len = max(float(min_overlap_len_m), 1e-9) if min_overlap_len_m > 0.0 else 1e-9
     return [part for part in line_parts(merged) if float(part.length) >= min_len]
 
@@ -467,15 +469,15 @@ def detect_self_intersection_points(geom_m: BaseGeometry) -> list[Point]:
                 if kb == ka + 1:
                     continue
                 if closed_a and ka == 0 and kb == seg_count_a - 1:
-                    pts = _extract_intersection_points(seg_a.intersection(seg_b))
+                    pts = _extract_intersection_points(safe_intersection(seg_a, seg_b))
                     for pt in pts:
                         if float(pt.distance(start_a)) > 1e-7:
                             raw_pts.append(pt)
                     continue
-                pts = _extract_intersection_points(seg_a.intersection(seg_b))
+                pts = _extract_intersection_points(safe_intersection(seg_a, seg_b))
                 raw_pts.extend(pts)
             else:
-                pts = _extract_intersection_points(seg_a.intersection(seg_b))
+                pts = _extract_intersection_points(safe_intersection(seg_a, seg_b))
                 ends_a = line_endpoints(parts[pa])
                 ends_b = line_endpoints(parts[pb])
                 for pt in pts:
@@ -706,7 +708,7 @@ def scan_line_overlaps(
             gj = working[j]
             if gj.is_empty:
                 continue
-            inter = extract_linear(gi.intersection(gj))
+            inter = extract_linear(safe_intersection(gi, gj))
             if inter.is_empty or float(inter.length) < min_len:
                 continue
             sample_pts = [inter.representative_point()]
@@ -776,7 +778,7 @@ def find_pairwise_interior_intersections(
             ends_j = line_endpoints(gj)
             pair_pts: list[Point] = []
 
-            for pt in _extract_intersection_points(gi.intersection(gj)):
+            for pt in _extract_intersection_points(safe_intersection(gi, gj)):
                 in_ei = any(float(pt.distance(ep)) <= ep_tol for ep in ends_i)
                 in_ej = any(float(pt.distance(ep)) <= ep_tol for ep in ends_j)
                 if in_ei and in_ej:
@@ -933,7 +935,7 @@ def _resolve_aoi_boundary_metric(
         non_empty = [g for g in working if g is not None and not g.is_empty]
         if not non_empty:
             return None
-        bounds = ops.unary_union(non_empty).bounds
+        bounds = safe_unary_union(non_empty).bounds
         return box(*bounds).boundary
 
     # aoi_mode == "layer"
@@ -1034,7 +1036,7 @@ def _detect_overshoot_for_endpoint(
         j = int(j_raw)
         if j == feat_idx or working[j].is_empty:
             continue
-        pts = _extract_intersection_points(part.intersection(working[j]))
+        pts = _extract_intersection_points(safe_intersection(part, working[j]))
         for pt in pts:
             proj_d = float(part.project(pt))
             dist_from_ep = proj_d if is_start else (total_len - proj_d)
@@ -1060,7 +1062,7 @@ def _ray_target_intersection(
     ray = LineString([ep, (float(ep.x) + ux * max_dist_m, float(ep.y) + uy * max_dist_m)])
     best: tuple[float, int, Point] | None = None
     for j in cand_indices:
-        pts = _extract_intersection_points(ray.intersection(working[j]))
+        pts = _extract_intersection_points(safe_intersection(ray, working[j]))
         for pt in pts:
             d = float(ep.distance(pt))
             if 1e-7 < d <= max_dist_m and (best is None or d < best[0]):
