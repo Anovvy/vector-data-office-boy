@@ -15,6 +15,7 @@ from vector_data_office_boy.core.geom_backend import (
     extract_polygonal,
     merge_adjacent_polygons,
     polsby_popper,
+    safe_intersection,
     safe_make_valid,
     shared_boundary_length,
 )
@@ -94,7 +95,7 @@ def _clean_multipart_fragments(
                 other = working[j]
                 if other.covers(part):
                     is_covered = True
-                inter = extract_polygonal(part.intersection(other))
+                inter = extract_polygonal(safe_intersection(part, other))
                 if not inter.is_empty:
                     overlap_area += float(inter.area)
                 sb = shared_boundary_length(part, other)
@@ -141,7 +142,7 @@ def _select_sliver_neighbor(
         if ng.is_empty:
             continue
         sb = shared_boundary_length(sliver_geom, ng)
-        inter = extract_polygonal(sliver_geom.intersection(ng))
+        inter = extract_polygonal(safe_intersection(sliver_geom, ng))
         ia = float(inter.area) if not inter.is_empty else 0.0
         if sb > 0.0 or ia > 0.0:
             raw_cands.append((idx, sb, ia, _is_standalone_sliver(ng, cfg)))

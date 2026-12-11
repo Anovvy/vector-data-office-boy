@@ -10,7 +10,7 @@ from typing import Any
 
 from qgis.core import QgsProject, QgsVectorLayer, QgsWkbTypes
 from qgis.PyQt import QtCore, QtWidgets, uic
-from qgis.PyQt.QtCore import QEvent, Qt
+from qgis.PyQt.QtCore import QEvent
 
 from vector_data_office_boy.processing_provider.core_bridge import (
     ERROR_LINE_DANGLE,
@@ -58,6 +58,7 @@ from vector_data_office_boy.processing_provider.core_bridge import (
 from vector_data_office_boy.ui.common import (
     build_help_html,
     configure_help_browser_resources,
+    configure_non_modal_window,
     configure_split_dialog_layout,
     get_validated_layer,
     install_help_event_filters,
@@ -1085,8 +1086,7 @@ class LineTopologyDialog(QtWidgets.QDialog, FORM_CLASS):
         self._help_widget_map: dict[QtCore.QObject, str] = {}
         self._signals_connected = False
 
-        self.setWindowFlag(Qt.WindowType.Window, True)
-        self.setModal(False)
+        configure_non_modal_window(self)
         populate_attr_match_mode_combo(
             self.cmbPseudoAttrField, "(Ignore Attributes - Merge All Degree-2)"
         )

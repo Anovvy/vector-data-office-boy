@@ -5,7 +5,7 @@ from __future__ import annotations
 from pathlib import Path
 from typing import Any
 
-from shapely import STRtree, ops
+from shapely import STRtree
 from shapely.geometry import Polygon
 from shapely.geometry.base import BaseGeometry
 
@@ -15,6 +15,7 @@ from vector_data_office_boy.core.geom_backend import (
     extract_polygonal,
     merge_adjacent_polygons,
     safe_make_valid,
+    safe_unary_union,
     shared_boundary_length,
 )
 from vector_data_office_boy.core.models import (
@@ -34,7 +35,7 @@ def _extract_union_gaps(geoms: list[BaseGeometry]) -> list[Polygon]:
     non_empty = [g for g in geoms if g is not None and not g.is_empty]
     if not non_empty:
         return []
-    union_geom = ops.unary_union(non_empty)
+    union_geom = safe_unary_union(non_empty)
     union_polys: list[Polygon] = []
     if union_geom.geom_type == "Polygon":
         union_polys = [union_geom]

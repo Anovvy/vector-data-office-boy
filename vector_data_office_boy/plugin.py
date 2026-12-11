@@ -20,6 +20,7 @@ from vector_data_office_boy.ui import (
     OfficeBoyDialog,
     PointTopologyDialog,
 )
+from vector_data_office_boy.ui.common import restore_and_focus_dialog
 
 
 class VectorDataOfficeBoyPlugin:
@@ -42,6 +43,8 @@ class VectorDataOfficeBoyPlugin:
         self.line_dialog: LineTopologyDialog | None = None
         self.dialog: OfficeBoyDialog | None = None
         self.provider: VectorDataOfficeBoyProvider | None = None
+        self._main_window: Any = None
+        self._main_window_connected = False
 
     def _build_icon(self, filename: str = "icon.png") -> QIcon:
         """Load a plugin icon from resources/ if present."""
@@ -130,6 +133,16 @@ class VectorDataOfficeBoyPlugin:
         if self.iface is not None and hasattr(self.iface, "addToolBarWidget"):
             self.toolbar_action = self.iface.addToolBarWidget(self.tool_button)
 
+        if (
+            main_window is not None
+            and hasattr(main_window, "destroyed")
+            and hasattr(main_window.destroyed, "connect")
+            and not self._main_window_connected
+        ):
+            main_window.destroyed.connect(self._close_all_dialogs)
+            self._main_window = main_window
+            self._main_window_connected = True
+
         self.initProcessing()
 
     def _close_dialog(self, attr_name: str) -> None:
@@ -141,10 +154,22 @@ class VectorDataOfficeBoyPlugin:
             dlg.deleteLater()
             setattr(self, attr_name, None)
 
-    def unload(self) -> None:
-        """Cleanly remove GUI items, close non-modal dialogs, and unregister Processing."""
+    def _close_all_dialogs(self) -> None:
+        """Close and dispose all managed top-level topology dialogs."""
         for attr_name in ("point_dialog", "line_dialog", "dialog"):
             self._close_dialog(attr_name)
+
+    def unload(self) -> None:
+        """Cleanly remove GUI items, close non-modal dialogs, and unregister Processing."""
+        if self._main_window_connected and self._main_window is not None:
+            try:
+                self._main_window.destroyed.disconnect(self._close_all_dialogs)
+            except (TypeError, RuntimeError):
+                self._main_window = None
+            self._main_window = None
+            self._main_window_connected = False
+
+        self._close_all_dialogs()
 
         if self.toolbar_action is not None:
             if self.iface is not None and hasattr(self.iface, "removeToolBarIcon"):
@@ -175,35 +200,36 @@ class VectorDataOfficeBoyPlugin:
                 registry.removeProvider(self.provider)
             self.provider = None
 
-    def _show_dialog(self, attr_name: str, dialog_cls: type[Any]) -> None:
-        """Instantiate or raise one of the non-modal topology dialogs."""
+    def _show_dialog(
+        self,
+        attr_name: str,
+        dialog_cls: type[Any],
+        icon_filename: str = "icon.png",
+    ) -> None:
+        """Instantiate top-level dialog or restore/focus an existing instance."""
         dlg = getattr(self, attr_name, None)
         if dlg is None:
-            parent = (
-                self.iface.mainWindow()
-                if (self.iface is not None and hasattr(self.iface, "mainWindow"))
-                else None
-            )
-            dlg = dialog_cls(iface=self.iface, parent=parent)
+            dlg = dialog_cls(iface=self.iface, parent=None)
+            icon = self._build_icon(icon_filename)
+            if not icon.isNull():
+                dlg.setWindowIcon(icon)
             setattr(self, attr_name, dlg)
         else:
             dlg.refresh_layers()
 
-        dlg.show()
-        dlg.raise_()
-        dlg.activateWindow()
+        restore_and_focus_dialog(dlg)
 
     def run_point(self) -> None:
         """Open the non-modal Point Topology dialog."""
-        self._show_dialog("point_dialog", PointTopologyDialog)
+        self._show_dialog("point_dialog", PointTopologyDialog, "icon_point.png")
 
     def run_line(self) -> None:
         """Open the non-modal Line Topology dialog."""
-        self._show_dialog("line_dialog", LineTopologyDialog)
+        self._show_dialog("line_dialog", LineTopologyDialog, "icon_line.png")
 
     def run_polygon(self) -> None:
         """Open the non-modal Polygon Topology dialog."""
-        self._show_dialog("dialog", OfficeBoyDialog)
+        self._show_dialog("dialog", OfficeBoyDialog, "icon_polygon.png")
 
     def run(self) -> None:
         """Backwards-compatible alias opening the Polygon Topology dialog."""

@@ -39,7 +39,12 @@ from vector_data_office_boy.core.detector_point import (
     attribute_completeness,
     prepare_metric_features,
 )
-from vector_data_office_boy.core.geom_backend import extract_linear
+from vector_data_office_boy.core.geom_backend import (
+    extract_linear,
+    safe_difference,
+    safe_intersection,
+    safe_unary_union,
+)
 from vector_data_office_boy.core.models import (
     ERROR_LINE_DANGLE,
     ERROR_LINE_INTERSECT,
@@ -361,10 +366,10 @@ def fix_line_self_overlaps(
                 seg = LineString([coords[k], coords[k + 1]])
                 if seg.length > 1e-9:
                     segs.append(seg)
-        rebuilt = safe_linemerge(ops.unary_union(segs))
+        rebuilt = safe_linemerge(safe_unary_union(segs))
         if detect_self_overlap_segments(rebuilt, cfg.min_overlap_len_m):
             snapped = shapely.set_precision(rebuilt, 1e-5)
-            rebuilt = safe_linemerge(ops.unary_union(line_parts(snapped)))
+            rebuilt = safe_linemerge(safe_unary_union(line_parts(snapped)))
         parts = line_parts(rebuilt)
         if len(parts) == 1:
             parts = [_orient_like_original(parts[0], geom_m)]
@@ -430,7 +435,7 @@ def fix_line_self_intersections(
         crossings = detect_self_intersection_points(geom_m)
         if not crossings:
             continue
-        noded = ops.unary_union(line_parts(geom_m))
+        noded = safe_unary_union(line_parts(geom_m))
         merged = safe_linemerge(noded)
         parts = line_parts(merged)
 
@@ -738,7 +743,7 @@ def fix_line_overlaps(
         gi, gj = working[i], working[j]
         if gi.is_empty or gj.is_empty:
             continue
-        inter = extract_linear(gi.intersection(gj))
+        inter = extract_linear(safe_intersection(gi, gj))
         if inter.is_empty or float(inter.length) < min_len:
             continue
         if are_different_elevation(
@@ -755,7 +760,7 @@ def fix_line_overlaps(
         winner_idx, loser_idx = _choose_line_overlap_loser(
             i, j, working, loaded, cfg.fix_rule
         )
-        updated = extract_linear(working[loser_idx].difference(working[winner_idx]))
+        updated = extract_linear(safe_difference(working[loser_idx], working[winner_idx]))
         working[loser_idx] = updated
         modified_flags[loser_idx] = True
         fixed_count += 1

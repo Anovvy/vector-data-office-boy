@@ -6,7 +6,7 @@ from pathlib import Path
 from typing import Any
 
 import shapely
-from shapely import STRtree, ops
+from shapely import STRtree
 from shapely.geometry import GeometryCollection, Polygon
 from shapely.geometry.base import BaseGeometry
 
@@ -16,7 +16,10 @@ from vector_data_office_boy.core.geom_backend import (
     extract_polygonal,
     find_boundary_spikes,
     prune_boundary_spikes,
+    safe_difference,
+    safe_intersection,
     safe_make_valid,
+    safe_unary_union,
     shared_boundary_length,
 )
 from vector_data_office_boy.core.models import (
@@ -49,7 +52,7 @@ def _count_remaining_overlaps(
             gj = geoms[j]
             if gj is None or gj.is_empty:
                 continue
-            inter = extract_polygonal(gi.intersection(gj))
+            inter = extract_polygonal(safe_intersection(gi, gj))
             if inter.is_empty:
                 continue
             area = float(inter.area)
@@ -99,7 +102,7 @@ def _subtract_loser(
     loser = geoms[loser_idx]
     if winner.is_empty or loser.is_empty:
         return
-    updated = extract_polygonal(loser.difference(winner))
+    updated = extract_polygonal(safe_difference(loser, winner))
     if not updated.is_empty and not updated.is_valid:
         updated = safe_make_valid(updated)
     geoms[loser_idx] = updated
@@ -150,7 +153,7 @@ def _precision_coverage_noding(
                         idx = int(idx_raw)
                         if geoms[idx].is_empty:
                             continue
-                        ia = float(geoms[idx].intersection(face).area)
+                        ia = float(safe_intersection(geoms[idx], face).area)
                         if ia > 0.1 * float(face.area):
                             cands.append((ia, idx))
                     if cands:
@@ -176,7 +179,7 @@ def _precision_coverage_noding(
                 elif len(flist) == 1:
                     reconstructed.append(flist[0])
                 else:
-                    merged = extract_polygonal(ops.unary_union(flist))
+                    merged = extract_polygonal(safe_unary_union(flist))
                     if not merged.is_empty and not merged.is_valid:
                         merged = safe_make_valid(merged)
                     reconstructed.append(merged)
@@ -196,7 +199,7 @@ def _extract_union_interior_polys(geoms: list[BaseGeometry]) -> list[Polygon]:
     non_empty = [g for g in geoms if g is not None and not g.is_empty]
     if not non_empty:
         return []
-    union_geom = ops.unary_union(non_empty)
+    union_geom = safe_unary_union(non_empty)
     polys: list[Polygon] = []
     if union_geom.geom_type == "Polygon":
         polys = [union_geom]
@@ -254,7 +257,7 @@ def _cleanup_noding_micro_spikes(
             if gap_poly.area > 1e-2:
                 continue
             if any(
-                gap_poly.intersection(og).area > 0.5 * gap_poly.area
+                safe_intersection(gap_poly, og).area > 0.5 * gap_poly.area
                 for og in orig_gap_polys
             ):
                 continue
@@ -272,7 +275,7 @@ def _cleanup_noding_micro_spikes(
                     best_j = j
             if best_j is not None:
                 merged = extract_polygonal(
-                    safe_make_valid(ops.unary_union([cleaned[best_j], gap_poly]))
+                    safe_make_valid(safe_unary_union([cleaned[best_j], gap_poly]))
                 )
                 cleaned[best_j] = merged
                 tree = STRtree(cleaned)
@@ -338,7 +341,7 @@ def fix_overlaps(
             continue
         if not (gi.covers(gj) or gj.covers(gi)):
             continue
-        inter = extract_polygonal(gi.intersection(gj))
+        inter = extract_polygonal(safe_intersection(gi, gj))
         if inter.is_empty or float(inter.area) <= 0.0:
             continue
         winner_idx, loser_idx = _choose_loser_pair(
@@ -363,7 +366,7 @@ def fix_overlaps(
         gi, gj = working[i], working[j]
         if gi.is_empty or gj.is_empty:
             continue
-        inter = extract_polygonal(gi.intersection(gj))
+        inter = extract_polygonal(safe_intersection(gi, gj))
         if inter.is_empty:
             continue
         area = float(inter.area)
@@ -415,7 +418,7 @@ def fix_overlaps(
                     j = int(j_raw)
                     if j <= i or working[j].is_empty:
                         continue
-                    inter = extract_polygonal(gi.intersection(working[j]))
+                    inter = extract_polygonal(safe_intersection(gi, working[j]))
                     if not inter.is_empty and float(inter.area) > 0.0:
                         winner_idx, loser_idx = _choose_loser_pair(
                             i,

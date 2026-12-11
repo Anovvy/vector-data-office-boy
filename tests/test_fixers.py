@@ -8,8 +8,10 @@ from pathlib import Path
 import geopandas as gpd
 import pytest
 from shapely import ops
-from shapely.geometry import Polygon, box
+from shapely.errors import GEOSException
+from shapely.geometry import LineString, Polygon, box
 
+import vector_data_office_boy.core.geom_backend as geom_backend_mod
 from tests.conftest import BENCHMARK_SHP, compute_sha256, temp_vector_data_test_shp
 from vector_data_office_boy.core import (
     GapConfig,
@@ -20,7 +22,10 @@ from vector_data_office_boy.core import (
     fix_overlaps,
     fix_ring_self_intersections,
     fix_slivers,
+    safe_difference,
+    safe_intersection,
     safe_make_valid,
+    safe_unary_union,
     scan_internal_gaps,
     scan_overlaps,
     scan_ring_self_intersections,
@@ -298,3 +303,74 @@ def test_recalc_attributes_false_preserves_original_values(
 
     assert float(after_oid7.geometry.area) == pytest.approx(6800.0, abs=1e-2)
     assert float(after_oid7["Shape_Area"]) == pytest.approx(orig_oid7_area, abs=1e-6)
+
+
+def test_safe_overlay_helpers_recover_from_geos_exceptions(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+) -> None:
+    """Verify safe_intersection, safe_difference, and safe_unary_union survive GEOSException."""
+    poly_a = box(0.0, 0.0, 10.0, 10.0)
+    poly_b = box(5.0, 0.0, 15.0, 10.0)
+    assert safe_intersection(poly_a, poly_b).area == pytest.approx(50.0, abs=1e-6)
+    assert safe_difference(poly_a, poly_b).area == pytest.approx(50.0, abs=1e-6)
+    assert safe_unary_union([poly_a, poly_b]).area == pytest.approx(150.0, abs=1e-6)
+
+    # Linear family preservation during repair and overlay
+    line_a = LineString([(0.0, 0.0), (10.0, 0.0)])
+    line_b = LineString([(4.0, 0.0), (12.0, 0.0)])
+    line_inter = safe_intersection(line_a, line_b)
+    assert line_inter.length == pytest.approx(6.0, abs=1e-6)
+
+    # Bowtie self-intersecting polygon repaired cleanly by overlay helpers
+    bowtie = Polygon([(0.0, 0.0), (10.0, 10.0), (10.0, 0.0), (0.0, 10.0), (0.0, 0.0)])
+    assert not bowtie.is_valid
+    assert safe_intersection(bowtie, box(0.0, 0.0, 10.0, 10.0)).area == pytest.approx(50.0, abs=1e-6)
+    assert safe_difference(box(0.0, 0.0, 10.0, 10.0), bowtie).area == pytest.approx(50.0, abs=1e-6)
+
+    # Pairwise recovery stages: raw fail -> repair fail -> set_precision grid recovery
+    attempts = {"count": 0}
+
+    def flaky_intersection(a, b):
+        attempts["count"] += 1
+        if attempts["count"] <= 2:
+            raise GEOSException("TopologyException: side location conflict at 612345.12 9334567.89")
+        return a.intersection(b)
+
+    recovered_pair = geom_backend_mod._run_pairwise_overlay(
+        op_fn=flaky_intersection,
+        geom_a=poly_a,
+        geom_b=poly_b,
+        grid_sizes=(1e-6, 1e-4),
+        empty_b_result=lambda _a: poly_a,
+        failure_result=lambda _a: poly_a,
+    )
+    assert attempts["count"] == 3
+    assert recovered_pair.area == pytest.approx(50.0, abs=1e-4)
+
+    # safe_unary_union fallback when initial unary_union raises GEOSException
+    real_unary_union = ops.unary_union
+    union_calls = {"count": 0}
+
+    def flaky_union(geoms):
+        union_calls["count"] += 1
+        if union_calls["count"] <= 2:
+            raise GEOSException("TopologyException: side location conflict during union")
+        return real_unary_union(geoms)
+
+    monkeypatch.setattr(geom_backend_mod.ops, "unary_union", flaky_union)
+    merged = safe_unary_union([poly_a, poly_b])
+    assert union_calls["count"] == 3
+    assert merged.area == pytest.approx(150.0, abs=1e-4)
+
+    # End-to-end fix_overlaps on an overlapping shapefile with an invalid ring
+    monkeypatch.undo()
+    overlap_shp = tmp_path / "bowtie_overlap.shp"
+    gdf = gpd.GeoDataFrame(
+        {"OBJECTID": [1, 2]},
+        geometry=[bowtie, box(2.0, 0.0, 12.0, 10.0)],
+        crs="EPSG:32748",
+    )
+    gdf.to_file(overlap_shp)
+    res = fix_overlaps(overlap_shp, OverlapConfig())
+    assert res.remaining_errors == 0

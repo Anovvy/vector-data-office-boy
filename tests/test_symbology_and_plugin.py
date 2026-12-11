@@ -235,7 +235,7 @@ def test_error_colors_and_layer_names_contract() -> None:
 
 
 def test_metadata_txt_required_keys() -> None:
-    """Verify metadata.txt adheres to QGIS Plugin Repository v1.1.1 specifications."""
+    """Verify metadata.txt adheres to QGIS Plugin Repository v1.1.2 specifications."""
     assert METADATA_PATH.is_file()
     parser = configparser.RawConfigParser()
     parser.optionxform = str
@@ -244,7 +244,7 @@ def test_metadata_txt_required_keys() -> None:
     general = dict(parser.items("general"))
 
     assert general["name"] == "Vector Data Office Boy"
-    assert general["version"] == "1.1.1"
+    assert general["version"] == "1.1.2"
     assert general["qgisMinimumVersion"] == "3.22"
     assert general["author"] == "Bayu Nabiil"
     assert general["email"] == "bayunabiil1365@gmail.com"
@@ -264,6 +264,7 @@ def test_qt6_scoped_enums_compliance() -> None:
     """Verify plugin Python modules use Qt6-compatible scoped Qt and QGIS enums."""
     unscoped_patterns = (
         r"\bQt\.Window\b",
+        r"\bQt\.(?:WindowMinimized|WindowMaximized|WindowActive|WindowMinimizeButtonHint|WindowMaximizeButtonHint|WindowSystemMenuHint|WindowCloseButtonHint)\b",
         r"\bQt\.Align(?:Right|Left|Center|Top|Bottom|VCenter|HCenter)\b",
         r"\bQt\.(?:ItemIsUserCheckable|Checked|Unchecked)\b",
         r"\bQEvent\.(?:FocusIn|Enter|MouseButtonPress)\b",
@@ -457,6 +458,8 @@ def test_pyqgis_all_dialogs_provider_menu_and_toolbar(qgis_app: object) -> None:
     """Verify 30 Processing algorithms, all 3 dialogs, ? diagrams, multi-field pickers, & GUI."""
     _ = qgis_app
     from qgis.core import QgsApplication
+    from qgis.PyQt import QtWidgets
+    from qgis.PyQt.QtCore import Qt
     from qgis.PyQt.QtWidgets import QToolButton
 
     from vector_data_office_boy.processing_provider import VectorDataOfficeBoyProvider
@@ -580,6 +583,33 @@ def test_pyqgis_all_dialogs_provider_menu_and_toolbar(qgis_app: object) -> None:
         assert ln_field_idx >= 0
         ln_dlg.cmbPseudoAttrField.setCurrentIndex(ln_field_idx)
         assert ln_dlg.widgetPseudoAttrFields.isHidden() is False
+
+        # Verify plugin.run_* instantiates top-level dialogs with Minimize/Maximize and restores them
+        for opener, attr_name in (
+            (plugin.run_point, "point_dialog"),
+            (plugin.run_line, "line_dialog"),
+            (plugin.run_polygon, "dialog"),
+        ):
+            opener()
+            QtWidgets.QApplication.processEvents()
+            managed_dlg = getattr(plugin, attr_name)
+            assert managed_dlg is not None
+            assert managed_dlg.parent() is None
+            flags = managed_dlg.windowFlags()
+            assert bool(flags & Qt.WindowType.WindowMinimizeButtonHint)
+            assert bool(flags & Qt.WindowType.WindowMaximizeButtonHint)
+            assert bool(flags & Qt.WindowType.WindowSystemMenuHint)
+            assert bool(flags & Qt.WindowType.WindowCloseButtonHint)
+
+            managed_dlg.showMinimized()
+            QtWidgets.QApplication.processEvents()
+            assert managed_dlg.isMinimized()
+
+            opener()
+            QtWidgets.QApplication.processEvents()
+            assert not managed_dlg.isMinimized()
+            assert not (managed_dlg.windowState() & Qt.WindowState.WindowMinimized)
+            assert managed_dlg.isVisible()
     finally:
         for dlg in (poly_dlg, pt_dlg, ln_dlg):
             if dlg is not None:

@@ -43,7 +43,7 @@ EMOJI_PATTERN = re.compile(
     flags=re.UNICODE,
 )
 
-EXPECTED_VERSION = "1.1.1"
+EXPECTED_VERSION = "1.1.2"
 
 EXPECTED_DIAGRAM_FILES: tuple[str, ...] = (
     "poly_self_intersection.png",
@@ -99,7 +99,7 @@ def test_required_governance_files_exist_and_have_no_emojis() -> None:
 
 
 def test_version_consistency_across_repo_manifests() -> None:
-    """Verify metadata.txt, __init__.py, and pyproject.toml all declare version 1.1.1."""
+    """Verify metadata.txt, __init__.py, and pyproject.toml all declare version 1.1.2."""
     meta = validate_plugin_source(expected_tag=f"v{EXPECTED_VERSION}")
     assert meta["version"] == EXPECTED_VERSION
 

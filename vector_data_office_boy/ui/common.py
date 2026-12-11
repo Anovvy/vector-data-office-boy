@@ -447,3 +447,30 @@ def validate_attr_match_fields(
         )
         return False, ()
     return True, checked
+
+
+def configure_non_modal_window(dialog: QtWidgets.QDialog) -> None:
+    """Configure a dialog as a non-modal top-level window with minimize/maximize buttons."""
+    dialog.setWindowFlags(
+        Qt.WindowType.Window
+        | Qt.WindowType.WindowSystemMenuHint
+        | Qt.WindowType.WindowMinimizeButtonHint
+        | Qt.WindowType.WindowMaximizeButtonHint
+        | Qt.WindowType.WindowCloseButtonHint
+    )
+    dialog.setModal(False)
+
+
+def restore_and_focus_dialog(dialog: QtWidgets.QDialog) -> None:
+    """Restore a minimized or hidden non-modal dialog and bring it to focus."""
+    state = dialog.windowState()
+    if state & Qt.WindowState.WindowMinimized:
+        dialog.setWindowState(
+            (state & ~Qt.WindowState.WindowMinimized) | Qt.WindowState.WindowActive
+        )
+    if dialog.windowState() & Qt.WindowState.WindowMaximized:
+        dialog.showMaximized()
+    else:
+        dialog.showNormal()
+    dialog.raise_()
+    dialog.activateWindow()
